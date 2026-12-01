@@ -1,0 +1,41 @@
+# Dependencies
+node_modules/
+
+# Environment Variables
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Build Files
+dist/
+build/
+
+# Operating System Files
+.DS_Store
+Thumbs.db
+
+# Editor Settings
+.vscode/
+.idea/
+
+# Temporary Files
+tmp/
+temp/
+*.tmp
+
+# Testing
+coverage/
+
+# Private Keys
+*.pem
+*.key
+
+# Local Deployment Files
+.vercel/
