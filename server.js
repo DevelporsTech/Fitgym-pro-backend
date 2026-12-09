@@ -32,7 +32,6 @@ import Settings from './models/Settings.js'
 import Gallery from './models/Gallery.js'
 import PasswordReset from './models/PasswordReset.js'
 
-
 // Server Configuration
 
 const app = express()
@@ -42,10 +41,13 @@ const port = Number(process.env.PORT || 5051)
 const isProduction =
   process.env.NODE_ENV === 'production'
 
+const isVercel =
+  process.env.VERCEL === '1'
+
+let initializationPromise = null
+let modelsInitialized = false
 let server = null
-
 let shuttingDown = false
-
 
 // Validate Environment Variables
 
@@ -122,6 +124,76 @@ function validateEnvironment() {
 
 validateEnvironment()
 
+// Shared Database Connection
+
+async function ensureDatabaseReady() {
+
+  if (initializationPromise) {
+
+    return initializationPromise
+
+  }
+
+  if (
+    mongoose.connection.readyState === 1 &&
+    modelsInitialized
+  ) {
+
+    return
+
+  }
+
+  initializationPromise = (async () => {
+
+    if (mongoose.connection.readyState !== 1) {
+
+      await connectDB()
+
+    }
+
+    if (mongoose.connection.readyState !== 1) {
+
+      throw new Error(
+        'Database connection unavailable'
+      )
+
+    }
+
+    if (!modelsInitialized) {
+
+      await Promise.all([
+
+        User.init(),
+        Member.init(),
+        Plan.init(),
+        Otp.init(),
+        Payment.init(),
+        Attendance.init(),
+        Trainer.init(),
+        Complaint.init(),
+        Settings.init(),
+        Gallery.init(),
+        PasswordReset.init()
+
+      ])
+
+      modelsInitialized = true
+
+    }
+
+  })()
+
+  try {
+
+    await initializationPromise
+
+  } finally {
+
+    initializationPromise = null
+
+  }
+
+}
 
 // Security Configuration
 
@@ -132,7 +204,6 @@ if (isProduction) {
   app.set('trust proxy', 1)
 
 }
-
 
 // Allowed Frontend Origins
 
@@ -158,7 +229,10 @@ for (const origin of configuredOrigins) {
 
   }
 
-  if (isProduction && url.protocol !== 'https:') {
+  if (
+    isProduction &&
+    url.protocol !== 'https:'
+  ) {
 
     throw new Error(
       'Production frontend must use HTTPS'
@@ -168,7 +242,10 @@ for (const origin of configuredOrigins) {
 
 }
 
-if (isProduction && configuredOrigins.length === 0) {
+if (
+  isProduction &&
+  configuredOrigins.length === 0
+) {
 
   throw new Error(
     'At least one production frontend origin is required'
@@ -185,7 +262,6 @@ const allowedOrigins = [
   ...configuredOrigins
 
 ]
-
 
 // Security Response Headers
 
@@ -215,7 +291,6 @@ app.use((req, res, next) => {
 
 })
 
-
 // Request Logger
 
 app.use((req, res, next) => {
@@ -230,14 +305,16 @@ app.use((req, res, next) => {
 
 })
 
-
 // CORS Configuration
 
 app.use(cors({
 
   origin: (origin, callback) => {
 
-    if (!origin || allowedOrigins.includes(origin)) {
+    if (
+      !origin ||
+      allowedOrigins.includes(origin)
+    ) {
 
       return callback(null, true)
 
@@ -252,23 +329,26 @@ app.use(cors({
   },
 
   methods: [
+
     'GET',
     'POST',
     'PUT',
     'PATCH',
     'DELETE',
     'OPTIONS'
+
   ],
 
   allowedHeaders: [
+
     'Content-Type',
     'Authorization'
+
   ],
 
   maxAge: 600
 
 }))
-
 
 // Body Parsers
 
@@ -286,7 +366,6 @@ app.use(express.urlencoded({
 
 }))
 
-
 // Home Route
 
 app.get('/', (req, res) => {
@@ -301,16 +380,34 @@ app.get('/', (req, res) => {
 
 })
 
-
 // Health Check
 
-app.get('/api/health', (req, res) => {
+app.get('/api/health', async (req, res) => {
+
+  try {
+
+    if (!shuttingDown) {
+
+      await ensureDatabaseReady()
+
+    }
+
+  } catch (error) {
+
+    console.error(
+      'Health initialization failed:',
+      error.name
+    )
+
+  }
 
   const databaseConnected =
     mongoose.connection.readyState === 1
 
   const healthy =
-    databaseConnected && !shuttingDown
+    databaseConnected &&
+    modelsInitialized &&
+    !shuttingDown
 
   res.status(healthy ? 200 : 503).json({
 
@@ -327,7 +424,6 @@ app.get('/api/health', (req, res) => {
   })
 
 })
-
 
 // Reject Requests During Shutdown
 
@@ -349,32 +445,76 @@ app.use((req, res, next) => {
 
 })
 
+// Database Readiness Middleware
+
+app.use('/api', async (req, res, next) => {
+
+  try {
+
+    await ensureDatabaseReady()
+
+    next()
+
+  } catch (error) {
+
+    console.error(
+      'Database initialization failed:',
+      error.name
+    )
+
+    res.setHeader('Retry-After', '3')
+
+    res.status(503).json({
+
+      success: false,
+
+      message: 'Database temporarily unavailable. Please try again.'
+
+    })
+
+  }
+
+})
 
 // Password Reset Routes
 
 app.use('/api/auth', passwordResetRoutes)
 
-
-// Existing API Routes
+// Authentication Routes
 
 app.use('/api/auth', authRoutes)
 
+// Member Routes
+
 app.use('/api/members', memberRoutes)
+
+// Membership Plan Routes
 
 app.use('/api/plans', planRoutes)
 
+// Payment Routes
+
 app.use('/api/payments', paymentRoutes)
+
+// Attendance Routes
 
 app.use('/api/attendance', attendanceRoutes)
 
+// Trainer Routes
+
 app.use('/api/trainers', trainerRoutes)
+
+// Complaint Routes
 
 app.use('/api/complaints', complaintRoutes)
 
+// Gym Settings Routes
+
 app.use('/api/settings', settingsRoutes)
 
-app.use('/api/gallery', galleryRoutes)
+// Gallery Routes
 
+app.use('/api/gallery', galleryRoutes)
 
 // 404 Handler
 
@@ -389,7 +529,6 @@ app.use((req, res) => {
   })
 
 })
-
 
 // Global Error Handler
 
@@ -440,7 +579,6 @@ app.use((error, req, res, next) => {
 
 })
 
-
 // Graceful Shutdown
 
 async function shutdown(signal) {
@@ -449,7 +587,9 @@ async function shutdown(signal) {
 
   shuttingDown = true
 
-  console.log(`Received ${signal}. Shutting down...`)
+  console.log(
+    `Received ${signal}. Shutting down...`
+  )
 
   const forceShutdown = setTimeout(() => {
 
@@ -497,7 +637,10 @@ async function shutdown(signal) {
 
   } catch (error) {
 
-    console.error('Shutdown error:', error.name)
+    console.error(
+      'Shutdown error:',
+      error.name
+    )
 
     process.exit(1)
 
@@ -505,52 +648,13 @@ async function shutdown(signal) {
 
 }
 
-
-// Start Server
+// Start Traditional Server
 
 async function startServer() {
 
   try {
 
-    await connectDB()
-
-    if (mongoose.connection.readyState !== 1) {
-
-      throw new Error('Database connection unavailable')
-
-    }
-
-
-    // Initialize Database Models
-
-    await Promise.all([
-
-      User.init(),
-
-      Member.init(),
-
-      Plan.init(),
-
-      Otp.init(),
-
-      Payment.init(),
-
-      Attendance.init(),
-
-      Trainer.init(),
-
-      Complaint.init(),
-
-      Settings.init(),
-
-      Gallery.init(),
-
-      PasswordReset.init()
-
-    ])
-
-
-    // Start Express Server
+    await ensureDatabaseReady()
 
     server = app.listen(
 
@@ -625,7 +729,10 @@ async function startServer() {
 
   } catch (error) {
 
-    console.error('Startup failed:', error.name)
+    console.error(
+      'Startup failed:',
+      error.name
+    )
 
     process.exit(1)
 
@@ -633,4 +740,14 @@ async function startServer() {
 
 }
 
-startServer()
+// Start Locally or on Traditional Hosting
+
+if (!isVercel) {
+
+  startServer()
+
+}
+
+// Export Express App for Vercel
+
+export default app

@@ -69,6 +69,21 @@ function validatePlan(data) {
 
 }
 
+// Normalize Plan Data
+
+function normalizePlan(data) {
+
+  return {
+    ...data,
+    name: data.name.trim(),
+    description: data.description.trim(),
+    features: data.features.map(
+      feature => feature.trim()
+    )
+  }
+
+}
+
 // Get Public Plans
 
 export async function getPublicPlans(req, res) {
@@ -77,7 +92,10 @@ export async function getPublicPlans(req, res) {
 
     const plans = await Plan.find({
       status: 'Active'
-    }).sort({ price: 1 })
+    })
+      .sort({ price: 1 })
+      .lean()
+      .exec()
 
     return res.status(200).json({
       success: true,
@@ -86,7 +104,10 @@ export async function getPublicPlans(req, res) {
 
   } catch (error) {
 
-    console.error('Public Plans Error:', error.name)
+    console.error(
+      'Public Plans Error:',
+      error.name
+    )
 
     return res.status(500).json({
       success: false,
@@ -105,6 +126,8 @@ export async function getPlans(req, res) {
 
     const plans = await Plan.find()
       .sort({ price: 1 })
+      .lean()
+      .exec()
 
     return res.status(200).json({
       success: true,
@@ -114,7 +137,10 @@ export async function getPlans(req, res) {
 
   } catch (error) {
 
-    console.error('Get Plans Error:', error.name)
+    console.error(
+      'Get Plans Error:',
+      error.name
+    )
 
     return res.status(500).json({
       success: false,
@@ -143,6 +169,8 @@ export async function getPlan(req, res) {
     }
 
     const plan = await Plan.findById(id)
+      .lean()
+      .exec()
 
     if (!plan) {
 
@@ -160,7 +188,10 @@ export async function getPlan(req, res) {
 
   } catch (error) {
 
-    console.error('Get Plan Error:', error.name)
+    console.error(
+      'Get Plan Error:',
+      error.name
+    )
 
     return res.status(500).json({
       success: false,
@@ -208,18 +239,12 @@ export async function addPlan(req, res) {
 
     }
 
-    data.name = name.trim()
-
-    data.description = description.trim()
-
-    data.features = features.map(
-      feature => feature.trim()
-    )
+    const normalizedData = normalizePlan(data)
 
     const plan = await mongoose.connection.transaction(
       async (session) => {
 
-        if (data.popular) {
+        if (normalizedData.popular) {
 
           await Plan.updateMany(
             { popular: true },
@@ -230,7 +255,7 @@ export async function addPlan(req, res) {
         }
 
         const [newPlan] = await Plan.create(
-          [data],
+          [normalizedData],
           { session }
         )
 
@@ -256,7 +281,10 @@ export async function addPlan(req, res) {
 
     }
 
-    console.error('Add Plan Error:', error.name)
+    console.error(
+      'Add Plan Error:',
+      error.name
+    )
 
     return res.status(500).json({
       success: false,
@@ -324,7 +352,9 @@ export async function updatePlan(req, res) {
         if (!existingPlan) {
 
           const error = new Error('Plan not found')
+
           error.status = 404
+
           throw error
 
         }
@@ -351,43 +381,59 @@ export async function updatePlan(req, res) {
         if (validationError) {
 
           const error = new Error(validationError)
+
           error.status = 400
+
           throw error
 
         }
 
-        data.name = data.name.trim()
+        const normalizedData = normalizePlan(data)
 
-        data.description = data.description.trim()
+        // Protect Existing Membership Records
 
-        data.features = data.features.map(
-          feature => feature.trim()
-        )
-
-        if (data.name !== existingPlan.name) {
+        if (normalizedData.name !== existingPlan.name) {
 
           const assignedMember = await Member.exists({
             plan: id
           }).session(session)
 
-          const payment = await Payment.exists({
-            planId: id
-          }).session(session)
-
-          if (assignedMember || payment) {
+          if (assignedMember) {
 
             const error = new Error(
               'Cannot rename a plan with existing records'
             )
 
             error.status = 409
+
+            throw error
+
+          }
+
+          const payment = await Payment.exists({
+            planId: id
+          }).session(session)
+
+          if (payment) {
+
+            const error = new Error(
+              'Cannot rename a plan with existing records'
+            )
+
+            error.status = 409
+
             throw error
 
           }
 
         }
 
-        if (data.popular) {
+        // Maintain Only One Popular Plan
+
+        if (
+          normalizedData.popular &&
+          !existingPlan.popular
+        ) {
 
           await Plan.updateMany(
             {
@@ -400,9 +446,13 @@ export async function updatePlan(req, res) {
 
         }
 
-        existingPlan.set(data)
+        existingPlan.set(normalizedData)
 
-        await existingPlan.save({ session })
+        if (existingPlan.isModified()) {
+
+          await existingPlan.save({ session })
+
+        }
 
         return existingPlan
 
@@ -435,7 +485,10 @@ export async function updatePlan(req, res) {
 
     }
 
-    console.error('Update Plan Error:', error.name)
+    console.error(
+      'Update Plan Error:',
+      error.name
+    )
 
     return res.status(500).json({
       success: false,
@@ -464,6 +517,9 @@ export async function deletePlan(req, res) {
     }
 
     const plan = await Plan.findById(id)
+      .select('_id status')
+      .lean()
+      .exec()
 
     if (!plan) {
 
@@ -521,7 +577,10 @@ export async function deletePlan(req, res) {
 
   } catch (error) {
 
-    console.error('Delete Plan Error:', error.name)
+    console.error(
+      'Delete Plan Error:',
+      error.name
+    )
 
     return res.status(500).json({
       success: false,

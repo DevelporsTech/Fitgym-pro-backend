@@ -13,6 +13,18 @@ const allowedFields = [
   'status'
 ]
 
+const gallerySort = {
+  displayOrder: 1,
+  createdAt: 1,
+  _id: 1
+}
+
+const publicFields =
+  'title description image altText displayOrder'
+
+const adminFields =
+  'title description image altText displayOrder status createdAt updatedAt'
+
 // Upload Image to Cloudinary
 
 function uploadImage(file) {
@@ -22,6 +34,7 @@ function uploadImage(file) {
     const stream = cloudinary.uploader.upload_stream({
 
       folder: 'fitgym-pro/gallery',
+
       resource_type: 'image',
 
       allowed_formats: [
@@ -53,7 +66,7 @@ function uploadImage(file) {
 
     })
 
-    stream.on('error', reject)
+    stream.once('error', reject)
 
     stream.end(file.buffer)
 
@@ -78,7 +91,7 @@ async function deleteCloudinaryImage(publicId) {
 
     const referenced = await Gallery.exists({
       publicId
-    })
+    }).exec()
 
     if (referenced) return true
 
@@ -92,7 +105,7 @@ async function deleteCloudinaryImage(publicId) {
 
     return ['ok', 'not found'].includes(result.result)
 
-  } catch (error) {
+  } catch {
 
     console.error('Gallery image cleanup failed')
 
@@ -110,7 +123,7 @@ function normalizeData(body = {}) {
 
   for (const field of allowedFields) {
 
-    if (!Object.hasOwn(body, field)) continue
+    if (!Object.hasOwn(body || {}, field)) continue
 
     const value = body[field]
 
@@ -210,9 +223,9 @@ function validateFile(file) {
   }
 
   if (
-    !file.buffer ||
-    file.size <= 0 ||
-    file.size > 5 * 1024 * 1024
+    !Buffer.isBuffer(file.buffer) ||
+    file.buffer.length <= 0 ||
+    file.buffer.length > 5 * 1024 * 1024
   ) {
 
     return 'Image must be between 1 byte and 5 MB'
@@ -232,6 +245,7 @@ function serializeGallery(item) {
     : { ...item }
 
   delete data.publicId
+
   delete data.__v
 
   return data
@@ -252,6 +266,7 @@ function handleError(res, error) {
     return res.status(400).json({
 
       success: false,
+
       message: 'Invalid gallery information'
 
     })
@@ -261,6 +276,7 @@ function handleError(res, error) {
   return res.status(500).json({
 
     success: false,
+
     message: 'Unable to complete gallery request'
 
   })
@@ -278,20 +294,17 @@ async function getPublicGallery(req, res) {
       status: 'Published'
 
     })
-      .select(
-        'title description image altText displayOrder'
-      )
-      .sort({
-        displayOrder: 1,
-        createdAt: 1,
-        _id: 1
-      })
+      .select(publicFields)
+      .sort(gallerySort)
       .lean()
+      .exec()
 
     return res.status(200).json({
 
       success: true,
+
       totalImages: gallery.length,
+
       gallery
 
     })
@@ -323,6 +336,7 @@ async function getGallery(req, res) {
         return res.status(400).json({
 
           success: false,
+
           message: 'Invalid gallery status'
 
         })
@@ -343,6 +357,7 @@ async function getGallery(req, res) {
         return res.status(400).json({
 
           success: false,
+
           message: 'Invalid search value'
 
         })
@@ -378,17 +393,17 @@ async function getGallery(req, res) {
     }
 
     const gallery = await Gallery.find(filter)
-      .sort({
-        displayOrder: 1,
-        createdAt: 1,
-        _id: 1
-      })
+      .select(adminFields)
+      .sort(gallerySort)
       .lean()
+      .exec()
 
     return res.status(200).json({
 
       success: true,
+
       totalImages: gallery.length,
+
       gallery
 
     })
@@ -409,11 +424,12 @@ async function getGalleryImage(req, res) {
 
     const { id } = req.params
 
-    if (!mongoose.isValidObjectId(id)) {
+    if (!mongoose.isObjectIdOrHexString(id)) {
 
       return res.status(400).json({
 
         success: false,
+
         message: 'Invalid gallery image ID'
 
       })
@@ -421,12 +437,16 @@ async function getGalleryImage(req, res) {
     }
 
     const gallery = await Gallery.findById(id)
+      .select(adminFields)
+      .lean()
+      .exec()
 
     if (!gallery) {
 
       return res.status(404).json({
 
         success: false,
+
         message: 'Gallery image not found'
 
       })
@@ -436,6 +456,7 @@ async function getGalleryImage(req, res) {
     return res.status(200).json({
 
       success: true,
+
       gallery: serializeGallery(gallery)
 
     })
@@ -453,6 +474,7 @@ async function getGalleryImage(req, res) {
 async function addGalleryImage(req, res) {
 
   let uploadedImage = null
+
   let saved = false
 
   try {
@@ -460,9 +482,13 @@ async function addGalleryImage(req, res) {
     const data = {
 
       title: '',
+
       description: '',
+
       altText: '',
+
       displayOrder: 0,
+
       status: 'Published',
 
       ...normalizeData(req.body)
@@ -476,6 +502,7 @@ async function addGalleryImage(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: validationError
 
       })
@@ -487,6 +514,7 @@ async function addGalleryImage(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: 'Please select a gallery image'
 
       })
@@ -500,6 +528,7 @@ async function addGalleryImage(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: fileError
 
       })
@@ -512,11 +541,12 @@ async function addGalleryImage(req, res) {
 
       uploadedImage = await uploadImage(req.file)
 
-    } catch (error) {
+    } catch {
 
       return res.status(400).json({
 
         success: false,
+
         message: 'Unable to upload gallery image'
 
       })
@@ -552,7 +582,10 @@ async function addGalleryImage(req, res) {
     if (
       uploadedImage &&
       !saved &&
-      error.name === 'ValidationError'
+      (
+        error.name === 'ValidationError' ||
+        error.code === 11000
+      )
     ) {
 
       await deleteCloudinaryImage(
@@ -572,17 +605,19 @@ async function addGalleryImage(req, res) {
 async function updateGalleryImage(req, res) {
 
   let uploadedImage = null
+
   let saved = false
 
   try {
 
     const { id } = req.params
 
-    if (!mongoose.isValidObjectId(id)) {
+    if (!mongoose.isObjectIdOrHexString(id)) {
 
       return res.status(400).json({
 
         success: false,
+
         message: 'Invalid gallery image ID'
 
       })
@@ -591,12 +626,15 @@ async function updateGalleryImage(req, res) {
 
     const gallery = await Gallery.findById(id)
       .select('+publicId')
+      .lean()
+      .exec()
 
     if (!gallery) {
 
       return res.status(404).json({
 
         success: false,
+
         message: 'Gallery image not found'
 
       })
@@ -613,6 +651,7 @@ async function updateGalleryImage(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: 'No gallery changes provided'
 
       })
@@ -621,7 +660,8 @@ async function updateGalleryImage(req, res) {
 
     const mergedData = {
 
-      ...gallery.toObject(),
+      ...gallery,
+
       ...updates
 
     }
@@ -635,6 +675,7 @@ async function updateGalleryImage(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: validationError
 
       })
@@ -648,6 +689,7 @@ async function updateGalleryImage(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: fileError
 
       })
@@ -655,6 +697,39 @@ async function updateGalleryImage(req, res) {
     }
 
     const oldPublicId = gallery.publicId
+
+    // Remove Unchanged Fields
+
+    for (const field of Object.keys(updates)) {
+
+      if (updates[field] === gallery[field]) {
+
+        delete updates[field]
+
+      }
+
+    }
+
+    // Avoid Unnecessary Database Writes
+
+    if (
+      Object.keys(updates).length === 0 &&
+      !req.file
+    ) {
+
+      return res.status(200).json({
+
+        success: true,
+
+        message: 'No changes required',
+
+        cleanupPending: false,
+
+        gallery: serializeGallery(gallery)
+
+      })
+
+    }
 
     // Upload Replacement Image
 
@@ -664,11 +739,12 @@ async function updateGalleryImage(req, res) {
 
         uploadedImage = await uploadImage(req.file)
 
-      } catch (error) {
+      } catch {
 
         return res.status(400).json({
 
           success: false,
+
           message: 'Unable to upload replacement image'
 
         })
@@ -688,6 +764,7 @@ async function updateGalleryImage(req, res) {
 
         {
           _id: id,
+
           updatedAt: gallery.updatedAt
         },
 
@@ -697,10 +774,14 @@ async function updateGalleryImage(req, res) {
 
         {
           new: true,
+
           runValidators: true
         }
 
       )
+        .select(adminFields)
+        .lean()
+        .exec()
 
     if (!updatedGallery) {
 
@@ -758,7 +839,10 @@ async function updateGalleryImage(req, res) {
     if (
       uploadedImage &&
       !saved &&
-      error.name === 'ValidationError'
+      (
+        error.name === 'ValidationError' ||
+        error.code === 11000
+      )
     ) {
 
       await deleteCloudinaryImage(
@@ -781,11 +865,12 @@ async function deleteGalleryImage(req, res) {
 
     const { id } = req.params
 
-    if (!mongoose.isValidObjectId(id)) {
+    if (!mongoose.isObjectIdOrHexString(id)) {
 
       return res.status(400).json({
 
         success: false,
+
         message: 'Invalid gallery image ID'
 
       })
@@ -798,13 +883,17 @@ async function deleteGalleryImage(req, res) {
 
       _id: id
 
-    }).select('+publicId')
+    })
+      .select('_id publicId')
+      .lean()
+      .exec()
 
     if (!gallery) {
 
       return res.status(404).json({
 
         success: false,
+
         message: 'Gallery image not found'
 
       })
@@ -841,10 +930,15 @@ async function deleteGalleryImage(req, res) {
 export {
 
   getPublicGallery,
+
   getGallery,
+
   getGalleryImage,
+
   addGalleryImage,
+
   updateGalleryImage,
+
   deleteGalleryImage
 
 }

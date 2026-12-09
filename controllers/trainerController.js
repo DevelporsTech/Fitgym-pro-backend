@@ -3,7 +3,6 @@ import mongoose from 'mongoose'
 import Trainer from '../models/Trainer.js'
 import cloudinary from '../config/cloudinary.js'
 
-
 // Upload Image to Cloudinary
 
 function uploadImage(file) {
@@ -15,13 +14,24 @@ function uploadImage(file) {
       {
         folder: 'fitgym-pro/trainers',
         resource_type: 'image',
-        allowed_formats: ['jpg', 'jpeg', 'png', 'webp']
+        allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
+        overwrite: false
       },
 
       (error, result) => {
 
         if (error) {
+
           return reject(error)
+
+        }
+
+        if (!result?.secure_url || !result?.public_id) {
+
+          return reject(
+            new Error('Invalid image upload response')
+          )
+
         }
 
         resolve(result)
@@ -30,12 +40,13 @@ function uploadImage(file) {
 
     )
 
+    stream.once('error', reject)
+
     stream.end(file.buffer)
 
   })
 
 }
-
 
 // Cleanup Failed Upload
 
@@ -55,7 +66,6 @@ async function cleanupImage(publicId) {
 
 }
 
-
 // Validate Trainer Data
 
 function validateTrainer(data) {
@@ -65,7 +75,9 @@ function validateTrainer(data) {
     data.name.trim().length < 3 ||
     data.name.trim().length > 100
   ) {
+
     return 'Name must contain 3 to 100 characters'
+
   }
 
   if (
@@ -73,7 +85,9 @@ function validateTrainer(data) {
     !data.specialization.trim() ||
     data.specialization.length > 100
   ) {
+
     return 'Valid specialization is required'
+
   }
 
   if (
@@ -81,7 +95,9 @@ function validateTrainer(data) {
     data.experience < 0 ||
     data.experience > 70
   ) {
+
     return 'Experience must be an integer between 0 and 70'
+
   }
 
   if (
@@ -89,7 +105,9 @@ function validateTrainer(data) {
     !data.availability.trim() ||
     data.availability.length > 200
   ) {
+
     return 'Valid availability is required'
+
   }
 
   if (
@@ -97,10 +115,14 @@ function validateTrainer(data) {
     data.email.length > 254 ||
     (
       data.email.trim() &&
-      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())
+      !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+        data.email.trim()
+      )
     )
   ) {
+
     return 'Invalid email address'
+
   }
 
   if (
@@ -112,14 +134,18 @@ function validateTrainer(data) {
       )
     )
   ) {
+
     return 'Invalid phone number'
+
   }
 
   if (
     typeof data.image !== 'string' ||
     data.image.length > 2048
   ) {
+
     return 'Invalid image URL'
+
   }
 
   if (data.image) {
@@ -138,7 +164,9 @@ function validateTrainer(data) {
           imageUrl.username ||
           imageUrl.password
         ) {
+
           return 'Image must use a valid HTTPS URL'
+
         }
 
       } catch {
@@ -151,14 +179,17 @@ function validateTrainer(data) {
 
   }
 
-  if (!['Available', 'Unavailable'].includes(data.status)) {
+  if (
+    !['Available', 'Unavailable'].includes(data.status)
+  ) {
+
     return 'Invalid trainer status'
+
   }
 
   return null
 
 }
-
 
 // Convert Multipart Experience
 
@@ -168,13 +199,14 @@ function parseExperience(value) {
     typeof value === 'string' &&
     /^\d+$/.test(value.trim())
   ) {
+
     return Number(value)
+
   }
 
   return value
 
 }
-
 
 // Normalize Trainer Data
 
@@ -202,7 +234,6 @@ function normalizeTrainer(data) {
 
 }
 
-
 // Get Public Trainers
 
 export async function getPublicTrainers(req, res) {
@@ -216,22 +247,30 @@ export async function getPublicTrainers(req, res) {
         'name specialization experience image availability status'
       )
       .sort({ name: 1 })
+      .lean()
+      .exec()
 
     return res.status(200).json({
 
       success: true,
+
       totalTrainers: trainers.length,
+
       trainers
 
     })
 
   } catch (error) {
 
-    console.error('Public Trainers Error:', error.name)
+    console.error(
+      'Public Trainers Error:',
+      error.name
+    )
 
     return res.status(500).json({
 
       success: false,
+
       message: 'Unable to fetch trainers'
 
     })
@@ -240,7 +279,6 @@ export async function getPublicTrainers(req, res) {
 
 }
 
-
 // Get All Trainers - Admin
 
 export async function getTrainers(req, res) {
@@ -248,13 +286,19 @@ export async function getTrainers(req, res) {
   try {
 
     const {
+
       search = '',
+
       status = '',
+
       page = '1',
+
       limit = '20'
+
     } = req.query
 
     const currentPage = Number(page)
+
     const pageLimit = Number(limit)
 
     if (
@@ -269,6 +313,7 @@ export async function getTrainers(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: 'Invalid pagination'
 
       })
@@ -283,6 +328,7 @@ export async function getTrainers(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: 'Invalid search value'
 
       })
@@ -294,8 +340,11 @@ export async function getTrainers(req, res) {
     if (search.trim()) {
 
       const safeSearch = search.trim().replace(
+
         /[.*+?^${}()|[\]\\]/g,
+
         '\\$&'
+
       )
 
       filter.$or = [
@@ -320,11 +369,14 @@ export async function getTrainers(req, res) {
 
     if (status !== '') {
 
-      if (!['Available', 'Unavailable'].includes(status)) {
+      if (
+        !['Available', 'Unavailable'].includes(status)
+      ) {
 
         return res.status(400).json({
 
           success: false,
+
           message: 'Invalid trainer status'
 
         })
@@ -335,34 +387,53 @@ export async function getTrainers(req, res) {
 
     }
 
+    const skip = (currentPage - 1) * pageLimit
+
     const [trainers, totalTrainers] = await Promise.all([
 
       Trainer.find(filter)
-        .sort({ createdAt: -1, _id: -1 })
-        .skip((currentPage - 1) * pageLimit)
-        .limit(pageLimit),
 
-      Trainer.countDocuments(filter)
+        .sort({ createdAt: -1, _id: -1 })
+
+        .skip(skip)
+
+        .limit(pageLimit)
+
+        .lean()
+
+        .exec(),
+
+      Trainer.countDocuments(filter).exec()
 
     ])
 
     return res.status(200).json({
 
       success: true,
+
       totalTrainers,
+
       currentPage,
-      totalPages: Math.ceil(totalTrainers / pageLimit),
+
+      totalPages: Math.ceil(
+        totalTrainers / pageLimit
+      ),
+
       trainers
 
     })
 
   } catch (error) {
 
-    console.error('Get Trainers Error:', error.name)
+    console.error(
+      'Get Trainers Error:',
+      error.name
+    )
 
     return res.status(500).json({
 
       success: false,
+
       message: 'Unable to fetch trainers'
 
     })
@@ -370,7 +441,6 @@ export async function getTrainers(req, res) {
   }
 
 }
-
 
 // Get Single Trainer
 
@@ -385,6 +455,7 @@ export async function getTrainer(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: 'Invalid trainer ID'
 
       })
@@ -393,11 +464,16 @@ export async function getTrainer(req, res) {
 
     const trainer = await Trainer.findById(id)
 
+      .lean()
+
+      .exec()
+
     if (!trainer) {
 
       return res.status(404).json({
 
         success: false,
+
         message: 'Trainer not found'
 
       })
@@ -407,17 +483,22 @@ export async function getTrainer(req, res) {
     return res.status(200).json({
 
       success: true,
+
       trainer
 
     })
 
   } catch (error) {
 
-    console.error('Get Trainer Error:', error.name)
+    console.error(
+      'Get Trainer Error:',
+      error.name
+    )
 
     return res.status(500).json({
 
       success: false,
+
       message: 'Unable to fetch trainer'
 
     })
@@ -426,30 +507,32 @@ export async function getTrainer(req, res) {
 
 }
 
-
 // Add Trainer
 
 export async function addTrainer(req, res) {
 
-  console.log('Content type:', req.headers['content-type'])
-  console.log('Name received:', req.body?.name)
-
-
-  // Keep the remaining code unchanged
-
   let uploadedImage = null
+
+  let databaseWriteStarted = false
 
   try {
 
     const {
 
       name,
+
       specialization,
+
       experience,
+
       availability,
+
       email = '',
+
       phone = '',
+
       image = '',
+
       status = 'Available'
 
     } = req.body || {}
@@ -457,12 +540,19 @@ export async function addTrainer(req, res) {
     const data = {
 
       name,
+
       specialization,
+
       experience: parseExperience(experience),
+
       availability,
+
       email,
+
       phone,
+
       image: req.file ? '' : image,
+
       status
 
     }
@@ -474,6 +564,7 @@ export async function addTrainer(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: validationError
 
       })
@@ -493,7 +584,9 @@ export async function addTrainer(req, res) {
         return res.status(400).json({
 
           success: false,
-          message: 'Unable to upload image. Please select a valid image and try again'
+
+          message:
+            'Unable to upload image. Please select a valid image and try again'
 
         })
 
@@ -501,31 +594,48 @@ export async function addTrainer(req, res) {
 
     }
 
-    const trainer = await Trainer.create(
-      normalizeTrainer(data)
-    )
+    const normalized = normalizeTrainer(data)
+
+    databaseWriteStarted = true
+
+    const trainer = await Trainer.create(normalized)
 
     uploadedImage = null
 
     return res.status(201).json({
 
       success: true,
+
       message: 'Trainer added successfully',
+
       trainer
 
     })
 
   } catch (error) {
 
-    if (uploadedImage) {
+    if (
+      uploadedImage &&
+      (
+        !databaseWriteStarted ||
+        error.name === 'ValidationError' ||
+        error.code === 11000
+      )
+    ) {
+
       await cleanupImage(uploadedImage.public_id)
+
     }
 
-    console.error('Add Trainer Error:', error.name)
+    console.error(
+      'Add Trainer Error:',
+      error.name
+    )
 
     return res.status(500).json({
 
       success: false,
+
       message: 'Unable to add trainer'
 
     })
@@ -534,12 +644,13 @@ export async function addTrainer(req, res) {
 
 }
 
-
 // Update Trainer
 
 export async function updateTrainer(req, res) {
 
   let uploadedImage = null
+
+  let databaseWriteStarted = false
 
   try {
 
@@ -550,6 +661,7 @@ export async function updateTrainer(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: 'Invalid trainer ID'
 
       })
@@ -563,6 +675,7 @@ export async function updateTrainer(req, res) {
       return res.status(404).json({
 
         success: false,
+
         message: 'Trainer not found'
 
       })
@@ -572,12 +685,19 @@ export async function updateTrainer(req, res) {
     const allowedFields = [
 
       'name',
+
       'specialization',
+
       'experience',
+
       'email',
+
       'phone',
+
       'image',
+
       'availability',
+
       'status'
 
     ]
@@ -613,6 +733,7 @@ export async function updateTrainer(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: 'No valid fields to update'
 
       })
@@ -622,6 +743,7 @@ export async function updateTrainer(req, res) {
     const data = {
 
       ...trainer.toObject(),
+
       ...updates
 
     }
@@ -633,6 +755,7 @@ export async function updateTrainer(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: validationError
 
       })
@@ -652,7 +775,9 @@ export async function updateTrainer(req, res) {
         return res.status(400).json({
 
           success: false,
-          message: 'Unable to upload image. Please select a valid image and try again'
+
+          message:
+            'Unable to upload image. Please select a valid image and try again'
 
         })
 
@@ -668,29 +793,52 @@ export async function updateTrainer(req, res) {
 
     }
 
-    await trainer.save()
+    // Save Only When Data Has Changed
+
+    if (trainer.isModified()) {
+
+      databaseWriteStarted = true
+
+      await trainer.save()
+
+    }
 
     uploadedImage = null
 
     return res.status(200).json({
 
       success: true,
+
       message: 'Trainer updated successfully',
+
       trainer
 
     })
 
   } catch (error) {
 
-    if (uploadedImage) {
+    if (
+      uploadedImage &&
+      (
+        !databaseWriteStarted ||
+        error.name === 'ValidationError' ||
+        error.code === 11000
+      )
+    ) {
+
       await cleanupImage(uploadedImage.public_id)
+
     }
 
-    console.error('Update Trainer Error:', error.name)
+    console.error(
+      'Update Trainer Error:',
+      error.name
+    )
 
     return res.status(500).json({
 
       success: false,
+
       message: 'Unable to update trainer'
 
     })
@@ -698,7 +846,6 @@ export async function updateTrainer(req, res) {
   }
 
 }
-
 
 // Delete Trainer
 
@@ -713,6 +860,7 @@ export async function deleteTrainer(req, res) {
       return res.status(400).json({
 
         success: false,
+
         message: 'Invalid trainer ID'
 
       })
@@ -722,9 +870,16 @@ export async function deleteTrainer(req, res) {
     const trainer = await Trainer.findOneAndDelete({
 
       _id: id,
+
       status: 'Unavailable'
 
     })
+
+      .select('_id')
+
+      .lean()
+
+      .exec()
 
     if (!trainer) {
 
@@ -749,17 +904,22 @@ export async function deleteTrainer(req, res) {
     return res.status(200).json({
 
       success: true,
+
       message: 'Trainer deleted successfully'
 
     })
 
   } catch (error) {
 
-    console.error('Delete Trainer Error:', error.name)
+    console.error(
+      'Delete Trainer Error:',
+      error.name
+    )
 
     return res.status(500).json({
 
       success: false,
+
       message: 'Unable to delete trainer'
 
     })
