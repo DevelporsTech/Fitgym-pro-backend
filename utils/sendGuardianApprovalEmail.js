@@ -26,20 +26,29 @@ function escapeHtml(value) {
 }
 
 
-// Create Secure Approval Link
+// The frontend reads the approval fragment at its root. Never infer a
+// destination from request headers or pick one of several allowed origins.
+export function guardianApprovalUrl() {
+  const explicit = process.env.GUARDIAN_APPROVAL_URL?.trim()
+  if (!explicit) {
+    const origins = new Set((process.env.FRONTEND_URL || '').split(',')
+      .map(value => value.trim().replace(/\/+$/, '')).filter(Boolean))
+    if (origins.size !== 1) return null
+
+    const [origin] = origins
+    const url = URL.parse(origin)
+    return url?.protocol === 'https:' && url.origin === origin ? url : null
+  }
+
+  const url = URL.parse(explicit)
+  if (!url || url.username || url.password || url.hash) return null
+  const localDevelopment = process.env.NODE_ENV !== 'production' &&
+    process.env.VERCEL !== '1' && url.protocol === 'http:' &&
+    ['localhost', '127.0.0.1'].includes(url.hostname)
+  return url.protocol === 'https:' || localDevelopment ? url : null
+}
 
 function createApprovalLink(token) {
-
-  const frontendUrl =
-    process.env.GUARDIAN_APPROVAL_URL
-
-  if (!frontendUrl) {
-
-    throw new Error(
-      'GUARDIAN_APPROVAL_URL is required'
-    )
-
-  }
 
   if (
     typeof token !== 'string' ||
@@ -50,29 +59,8 @@ function createApprovalLink(token) {
 
   }
 
-  const url = new URL(frontendUrl)
-
-  const localDevelopment =
-
-    process.env.NODE_ENV !== 'production' &&
-
-    ['localhost', '127.0.0.1'].includes(
-      url.hostname
-    )
-
-  if (
-    url.protocol !== 'https:' &&
-    !(
-      localDevelopment &&
-      url.protocol === 'http:'
-    )
-  ) {
-
-    throw new Error(
-      'HTTPS is required for guardian approval'
-    )
-
-  }
+  const url = guardianApprovalUrl()
+  if (!url) throw new Error('Guardian approval URL unavailable')
 
   url.hash = new URLSearchParams({
 

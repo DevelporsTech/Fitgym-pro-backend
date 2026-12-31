@@ -4,7 +4,7 @@ import mongoose from 'mongoose'
 import GuardianApproval from '../models/GuardianApproval.js'
 import Member from '../models/Member.js'
 
-import sendGuardianApprovalEmail
+import sendGuardianApprovalEmail, { guardianApprovalUrl }
   from '../utils/sendGuardianApprovalEmail.js'
 
 
@@ -177,6 +177,15 @@ export async function requestGuardianApproval(req, res) {
 
     }
 
+
+    // Check the email destination before expiring or creating requests.
+    if (!guardianApprovalUrl()) {
+      console.error('Set GUARDIAN_APPROVAL_URL to a valid HTTPS approval page')
+      return res.status(503).json({
+        success: false,
+        message: 'Guardian approval email is temporarily unavailable'
+      })
+    }
 
     // Expire Old Requests
 

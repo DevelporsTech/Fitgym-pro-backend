@@ -239,7 +239,6 @@ function validateEnvironment() {
     required.push(
 
       'FRONTEND_URL',
-      'GUARDIAN_APPROVAL_URL',
 
       'EMAIL_USER',
 
@@ -271,13 +270,6 @@ function validateEnvironment() {
 
     )
 
-  }
-
-  if (isProduction) {
-    const link = URL.parse(process.env.GUARDIAN_APPROVAL_URL)
-    if (!link || link.protocol !== 'https:' || link.username || link.password || link.hash) {
-      throw new Error('Invalid HTTPS guardian approval URL')
-    }
   }
 
   // Exercise the configured lifetime at startup before accepting logins.

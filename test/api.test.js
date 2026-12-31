@@ -13,12 +13,13 @@ const { models } = mongoose
 
 before(async () => {
   db = await MongoMemoryReplSet.create({ replSet: { count: 1 }, instanceOpts: [{ launchTimeout: 120000 }] })
+  // Exercise the deployed cold-start configuration without a guardian override.
+  delete process.env.GUARDIAN_APPROVAL_URL
   Object.assign(process.env, {
     DOTENV_CONFIG_PATH: 'test/absent.env', VERCEL: '1', NODE_ENV: 'test',
     CHATBOT_ENABLED: 'false', CHATBOT_AI_ENABLED: 'false', CHATBOT_MAX_MESSAGE_LENGTH: '500',
     MONGO_URI: db.getUri('fictional'), JWT_SECRET: 'a'.repeat(40), OTP_SECRET: 'b'.repeat(40),
     JWT_EXPIRES_IN: '1h', FRONTEND_URL: 'https://example.invalid',
-    GUARDIAN_APPROVAL_URL: 'https://example.invalid/guardian',
     EMAIL_USER: 'mail@example.invalid', EMAIL_PASS: 'test',
     CLOUDINARY_CLOUD_NAME: 'test', CLOUDINARY_API_KEY: 'test', CLOUDINARY_API_SECRET: 'test'
   })
@@ -485,6 +486,26 @@ test('documented routes enforce CORS, anonymous access and excluded roles', asyn
   assert.deepEqual(failures, [])
 })
 
+test('guardian links honor explicit paths and reject unsafe or ambiguous destinations', async () => {
+  const { guardianApprovalUrl } = await import('../utils/sendGuardianApprovalEmail.js')
+  const original = process.env.FRONTEND_URL
+  try {
+    process.env.FRONTEND_URL = 'https://one.invalid,https://two.invalid'
+    assert.equal(guardianApprovalUrl(), null)
+    process.env.GUARDIAN_APPROVAL_URL = 'https://one.invalid/guardian'
+    assert.equal(guardianApprovalUrl().href, 'https://one.invalid/guardian')
+    process.env.FRONTEND_URL = original
+    for (const bad of ['bad url', 'http://localhost:5173', 'https://user@example.invalid',
+      'https://example.invalid/#fragment', 'http://example.invalid']) {
+      process.env.GUARDIAN_APPROVAL_URL = bad
+      assert.equal(guardianApprovalUrl(), null)
+    }
+  } finally {
+    process.env.FRONTEND_URL = original
+    delete process.env.GUARDIAN_APPROVAL_URL
+  }
+})
+
 test('minor joins, guardian consents, admin verifies', async () => {
   const child = await models.User.create({ name: 'Example Child', email: 'child@example.invalid', password: 'unused', isVerified: true })
   const jwt = generateToken(child._id)
@@ -492,9 +513,19 @@ test('minor joins, guardian consents, admin verifies', async () => {
   const plan = await models.Plan.create({ name: 'Guardian plan', duration: 30, price: 100 })
   await api('POST', '/members/join', 201, jwt, { phone: '03000000000', plan: plan._id, age: 16 })
   const prefix = '/guardian-approval/'
-  const request = await api('POST', prefix+'request', 201, jwt, {
+  const details = {
     guardianName: 'Example Guardian', guardianEmail: 'guardian@example.invalid', relationship: 'Legal Guardian'
-  })
+  }
+  const original = process.env.FRONTEND_URL
+  try {
+    process.env.FRONTEND_URL = original + ',https://another.invalid'
+    await api('POST', prefix+'request', 503, jwt, details)
+    assert.equal(await models.GuardianApproval.countDocuments({ userId: child._id }), 0)
+  } finally {
+    process.env.FRONTEND_URL = original
+  }
+  const request = await api('POST', prefix+'request', 201, jwt, details)
+  assert.match(mail, /href="https:\/\/example\.invalid\/#action=guardian-approval&amp;token=[a-f0-9]{64}"/)
   const token = mail.match(/token=([a-f0-9]{64})/)[1]
   const path = prefix + request.guardianApproval.id + '/finalize'
   const confirmation = { guardianIdentityVerified: true, ageCategoryVerified: true }
