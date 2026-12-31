@@ -6,77 +6,277 @@ import Member from '../models/Member.js'
 import Plan from '../models/Plan.js'
 
 import calculateExpiry from '../utils/calculateExpiry.js'
+import checkMembershipEligibility from '../utils/checkMembershipEligibility.js'
 
-// Create Error
+// ========================================
+// CREATE ERROR
+// ========================================
 
 function createError(message, status) {
+
   const error = new Error(message)
+
   error.status = status
+
   return error
+
 }
 
-// Handle Errors
+// ========================================
+// ENSURE MEMBERSHIP ELIGIBILITY
+// ========================================
+
+function ensureMembershipEligibility(member) {
+
+  if (!checkMembershipEligibility(member)) {
+
+    throw createError(
+      'Membership eligibility or guardian approval is required',
+      403
+    )
+
+  }
+
+}
+
+// ========================================
+// VERIFY PAYMENT AUTHORIZATION
+// ========================================
+
+function ensurePaymentSubmissionAuthorized(
+  member,
+  user,
+  confirmation
+) {
+
+  ensureMembershipEligibility(member)
+
+  if (
+
+    !user?.isVerified ||
+
+    !['admin', 'member'].includes(user.role)
+
+  ) {
+
+    throw createError(
+      'Access denied',
+      403
+    )
+
+  }
+
+  const verifiedAdult =
+
+    member.ageCategory === 'Adult' &&
+
+    member.guardianApprovalStatus === 'NotRequired' &&
+
+    Boolean(member.eligibilityVerifiedAt) &&
+
+    Boolean(member.eligibilityVerifiedBy)
+
+  // Verified Adult Member
+
+  if (user.role === 'member') {
+
+    if (!verifiedAdult) {
+
+      throw createError(
+
+        'Payment submission is unavailable for this account. Contact the gym administrator.',
+
+        403
+
+      )
+
+    }
+
+    return
+
+  }
+
+  if (verifiedAdult) return
+
+  // Guardian-Managed Membership
+  // Only the gym administrator may record
+  // independently verified guardian-managed payments.
+
+  const verifiedGuardian =
+
+    member.ageCategory === 'Minor' &&
+
+    member.guardianApprovalStatus === 'Approved' &&
+
+    Boolean(member.eligibilityVerifiedAt) &&
+
+    Boolean(member.eligibilityVerifiedBy) &&
+
+    Boolean(member.guardianApprovedAt) &&
+
+    Boolean(member.guardianApprovedBy)
+
+  if (!verifiedGuardian) {
+
+    throw createError(
+
+      'Membership verification required',
+
+      403
+
+    )
+
+  }
+
+  // Multipart FormData May Contain Strings
+
+  if (
+
+    confirmation !== true &&
+
+    confirmation !== 'true'
+
+  ) {
+
+    throw createError(
+
+      'Confirm that the guardian-managed payment was independently verified',
+
+      400
+
+    )
+
+  }
+
+}
+
+// ========================================
+// HANDLE ERRORS
+// ========================================
 
 function handleError(res, error) {
 
   if (error.code === 11000) {
+
     return res.status(409).json({
+
       success: false,
+
       message: 'A pending payment already exists'
+
     })
+
   }
 
-  if ([400, 403, 404, 409].includes(error.status)) {
+  if (
+
+    [400, 403, 404, 409].includes(error.status)
+
+  ) {
+
     return res.status(error.status).json({
+
       success: false,
+
       message: error.message
+
     })
+
   }
 
-  console.error('Payment Error:', error.name)
+  console.error(
+    'Payment Error:',
+    error.name
+  )
 
   return res.status(500).json({
+
     success: false,
+
     message: 'Unable to process payment request'
+
   })
 
 }
 
-// Upload Private Payment Screenshot
+// ========================================
+// UPLOAD PRIVATE PAYMENT SCREENSHOT
+// ========================================
 
 function uploadProof(file) {
 
   return new Promise((resolve, reject) => {
 
-    const stream = cloudinary.uploader.upload_stream({
+    const stream =
+      cloudinary.uploader.upload_stream(
 
-      folder: 'fitgym-pro/payments/proofs',
-      resource_type: 'image',
-      type: 'authenticated',
-      allowed_formats: ['jpg', 'jpeg', 'png', 'webp'],
-      overwrite: false
+        {
 
-    }, (error, result) => {
+          folder: 'fitgym-pro/payments/proofs',
 
-      if (error || !result?.public_id) {
-        return reject(
-          createError('Unable to upload payment screenshot', 400)
-        )
-      }
+          resource_type: 'image',
 
-      resolve({
-        publicId: result.public_id,
-        format: result.format,
-        version: result.version,
-        uploadedAt: new Date()
-      })
+          type: 'authenticated',
 
-    })
+          allowed_formats: [
+            'jpg',
+            'jpeg',
+            'png',
+            'webp'
+          ],
+
+          overwrite: false
+
+        },
+
+        (error, result) => {
+
+          if (error || !result?.public_id) {
+
+            return reject(
+
+              createError(
+
+                'Unable to upload payment screenshot',
+
+                400
+
+              )
+
+            )
+
+          }
+
+          resolve({
+
+            publicId: result.public_id,
+
+            format: result.format,
+
+            version: result.version,
+
+            uploadedAt: new Date()
+
+          })
+
+        }
+
+      )
 
     stream.on('error', () => {
+
       reject(
-        createError('Unable to upload payment screenshot', 400)
+
+        createError(
+
+          'Unable to upload payment screenshot',
+
+          400
+
+        )
+
       )
+
     })
 
     stream.end(file.buffer)
@@ -85,34 +285,52 @@ function uploadProof(file) {
 
 }
 
-// Clean Up Failed Payment Upload
+// ========================================
+// CLEANUP FAILED PAYMENT UPLOAD
+// ========================================
 
 async function cleanupProof(proof) {
 
   try {
 
-    await cloudinary.uploader.destroy(proof.publicId, {
-      resource_type: 'image',
-      type: 'authenticated',
-      invalidate: true
-    })
+    await cloudinary.uploader.destroy(
+
+      proof.publicId,
+
+      {
+
+        resource_type: 'image',
+
+        type: 'authenticated',
+
+        invalidate: true
+
+      }
+
+    )
 
   } catch {
 
-    console.error('Payment proof cleanup failed')
+    console.error(
+      'Payment proof cleanup failed'
+    )
 
   }
 
 }
 
-// Hide Private Screenshot Metadata
+// ========================================
+// HIDE PRIVATE SCREENSHOT INFORMATION
+// ========================================
 
 function serializePayment(payment) {
 
   const data = payment.toObject()
 
   data.hasPaymentProof = Boolean(
+
     data.paymentProof?.publicId
+
   )
 
   delete data.paymentProof
@@ -121,229 +339,431 @@ function serializePayment(payment) {
 
 }
 
-// Create Payment Request
+// ========================================
+// CREATE PAYMENT REQUEST
+// ========================================
 
 export async function createPayment(req, res) {
 
   let proof = null
+
   let committed = false
 
   try {
 
     const {
+
       memberId,
+
       planId,
+
       method,
-      transactionReference = ''
+
+      transactionReference = '',
+
+      guardianManagedPaymentConfirmed = false
+
     } = req.body || {}
 
+    // Validate Payment Method
+
     const methods = [
+
       'Cash',
+
       'JazzCash',
+
       'EasyPaisa',
+
       'Bank Transfer'
+
     ]
 
     if (!methods.includes(method)) {
-      throw createError('Invalid payment method', 400)
+
+      throw createError(
+        'Invalid payment method',
+        400
+      )
+
     }
 
+    // Validate Plan ID
+
     if (
+
       typeof planId !== 'string' ||
+
       !mongoose.isObjectIdOrHexString(planId)
+
     ) {
-      throw createError('Invalid plan ID', 400)
+
+      throw createError(
+        'Invalid plan ID',
+        400
+      )
+
     }
+
+    // Validate Transaction Reference
 
     if (
+
       typeof transactionReference !== 'string' ||
+
       transactionReference.length > 100
+
     ) {
-      throw createError('Invalid transaction reference', 400)
+
+      throw createError(
+        'Invalid transaction reference',
+        400
+      )
+
     }
 
-    if (!['admin', 'member'].includes(req.user.role)) {
-      throw createError('Access denied', 403)
+    // Validate User Role
+
+    if (
+
+      req.user?.isVerified !== true ||
+
+      !['admin', 'member'].includes(req.user.role)
+
+    ) {
+
+      throw createError(
+        'Access denied',
+        403
+      )
+
     }
 
     // Screenshot Required For Online Payments
 
     if (method !== 'Cash' && !req.file) {
-      throw createError('Payment screenshot is required', 400)
+
+      throw createError(
+        'Payment screenshot is required',
+        400
+      )
+
     }
+
+    // Determine Member Ownership
 
     let memberFilter
 
     if (req.user.role === 'admin') {
 
       if (
+
         typeof memberId !== 'string' ||
+
         !mongoose.isObjectIdOrHexString(memberId)
+
       ) {
-        throw createError('Invalid member ID', 400)
+
+        throw createError(
+          'Invalid member ID',
+          400
+        )
+
       }
 
       memberFilter = {
+
         _id: memberId
+
       }
 
     } else {
 
       memberFilter = {
+
         userId: req.user._id
+
       }
 
     }
 
-    // Validate Before Uploading
+    // Validate Member Before Uploading
 
     const candidate = await Member.findOne(
+
       memberFilter
-    ).select('_id')
+
+    ).select(
+
+      '_id ageCategory guardianApprovalStatus eligibilityVerifiedAt eligibilityVerifiedBy guardianApprovedAt guardianApprovedBy'
+
+    )
 
     if (!candidate) {
-      throw createError('Member not found', 404)
+
+      throw createError(
+        'Member not found',
+        404
+      )
+
     }
 
+    // Verify Payment Authorization
+
+    ensurePaymentSubmissionAuthorized(
+
+      candidate,
+
+      req.user,
+
+      guardianManagedPaymentConfirmed
+
+    )
+
+    // Validate Active Plan
+
     const activePlan = await Plan.exists({
+
       _id: planId,
+
       status: 'Active'
+
     })
 
     if (!activePlan) {
+
       throw createError(
         'Active membership plan not found',
         404
       )
+
     }
 
+    // Prevent Duplicate Pending Payments
+
     const pendingPayment = await Payment.exists({
+
       memberId: candidate._id,
+
       status: 'Pending'
+
     })
 
     if (pendingPayment) {
+
       throw createError(
         'A pending payment already exists',
         409
       )
+
     }
 
-    // Upload Outside MongoDB Transaction
+    // Upload Payment Screenshot
 
     if (req.file) {
+
       proof = await uploadProof(req.file)
+
     }
 
-    const payment = await mongoose.connection.transaction(
-      async (session) => {
+    // ========================================
+    // CREATE PAYMENT TRANSACTION
+    // ========================================
 
-        const member = await Member.findOne(
-          memberFilter
-        ).session(session)
+    const payment =
+      await mongoose.connection.transaction(
 
-        if (!member) {
-          throw createError('Member not found', 404)
-        }
+        async session => {
 
-        const plan = await Plan.findOne({
-          _id: planId,
-          status: 'Active'
-        }).session(session)
+          const member = await Member.findOne(
 
-        if (!plan) {
-          throw createError(
-            'Active membership plan not found',
-            404
+            memberFilter
+
+          ).session(session)
+
+          if (!member) {
+
+            throw createError(
+              'Member not found',
+              404
+            )
+
+          }
+
+          // Recheck Membership Authorization
+
+          ensurePaymentSubmissionAuthorized(
+
+            member,
+
+            req.user,
+
+            guardianManagedPaymentConfirmed
+
           )
+
+          // Get Active Membership Plan
+
+          const plan = await Plan.findOne({
+
+            _id: planId,
+
+            status: 'Active'
+
+          }).session(session)
+
+          if (!plan) {
+
+            throw createError(
+              'Active membership plan not found',
+              404
+            )
+
+          }
+
+          // Validate Plan Configuration
+
+          if (
+
+            !Number.isFinite(plan.price) ||
+
+            plan.price <= 0 ||
+
+            !Number.isInteger(plan.duration) ||
+
+            plan.duration < 1 ||
+
+            plan.duration > 3650
+
+          ) {
+
+            throw createError(
+              'Invalid plan configuration',
+              409
+            )
+
+          }
+
+          // Recheck Pending Payments
+
+          const existingPayment =
+            await Payment.exists({
+
+              memberId: member._id,
+
+              status: 'Pending'
+
+            }).session(session)
+
+          if (existingPayment) {
+
+            throw createError(
+              'A pending payment already exists',
+              409
+            )
+
+          }
+
+          // Determine Payment Type
+
+          const previousPayment =
+            await Payment.exists({
+
+              memberId: member._id,
+
+              status: 'Paid'
+
+            }).session(session)
+
+          // Create Pending Payment
+
+          const [newPayment] =
+            await Payment.create(
+
+              [{
+
+                memberId: member._id,
+
+                memberName: member.name,
+
+                amount: plan.price,
+
+                method,
+
+                planId: plan._id,
+
+                requestedPlan: plan.name,
+
+                duration: plan.duration,
+
+                transactionReference:
+                  transactionReference.trim(),
+
+                paymentProof: proof,
+
+                status: 'Pending',
+
+                type: previousPayment
+
+                  ? 'Renewal'
+
+                  : 'Regular'
+
+              }],
+
+              {
+
+                session
+
+              }
+
+            )
+
+          return newPayment
+
         }
 
-        if (
-          !Number.isFinite(plan.price) ||
-          plan.price <= 0 ||
-          !Number.isInteger(plan.duration) ||
-          plan.duration < 1 ||
-          plan.duration > 3650
-        ) {
-          throw createError(
-            'Invalid plan configuration',
-            409
-          )
-        }
-
-        const existingPayment = await Payment.exists({
-          memberId: member._id,
-          status: 'Pending'
-        }).session(session)
-
-        if (existingPayment) {
-          throw createError(
-            'A pending payment already exists',
-            409
-          )
-        }
-
-        const previousPayment = await Payment.exists({
-          memberId: member._id,
-          status: 'Paid'
-        }).session(session)
-
-        const [newPayment] = await Payment.create([{
-
-          memberId: member._id,
-
-          memberName: member.name,
-
-          amount: plan.price,
-
-          method,
-
-          planId: plan._id,
-
-          requestedPlan: plan.name,
-
-          duration: plan.duration,
-
-          transactionReference:
-            transactionReference.trim(),
-
-          paymentProof: proof,
-
-          status: 'Pending',
-
-          type: previousPayment
-            ? 'Renewal'
-            : 'Regular'
-
-        }], { session })
-
-        return newPayment
-
-      }
-    )
+      )
 
     committed = true
 
     return res.status(201).json({
+
       success: true,
+
       message: 'Payment request submitted successfully',
+
       payment: serializePayment(payment)
+
     })
 
   } catch (error) {
 
-    // Avoid Deleting Images When Commit Outcome Is Uncertain
+    // Avoid Deleting Proof If Transaction
+    // Commit Outcome Is Uncertain
 
     if (
+
       proof &&
+
       !committed &&
-      !error.hasErrorLabel?.('UnknownTransactionCommitResult') &&
+
+      !error.hasErrorLabel?.(
+        'UnknownTransactionCommitResult'
+      ) &&
+
       (
+
         [400, 403, 404, 409].includes(error.status) ||
+
         error.code === 11000
+
       )
+
     ) {
+
       await cleanupProof(proof)
+
     }
 
     return handleError(res, error)
@@ -352,84 +772,155 @@ export async function createPayment(req, res) {
 
 }
 
-// Get All Payments - Admin
+// ========================================
+// GET ALL PAYMENTS - ADMIN
+// ========================================
 
 export async function getPayments(req, res) {
 
   try {
 
     const {
+
       status = '',
+
       method = '',
+
       page = '1',
+
       limit = '10'
+
     } = req.query
 
     const pageNumber = Number(page)
+
     const limitNumber = Number(limit)
 
+    // Validate Pagination
+
     if (
+
       !Number.isSafeInteger(pageNumber) ||
+
       pageNumber < 1 ||
+
       pageNumber > 100000 ||
+
       !Number.isInteger(limitNumber) ||
+
       limitNumber < 1 ||
+
       limitNumber > 100
+
     ) {
-      throw createError('Invalid pagination', 400)
+
+      throw createError(
+        'Invalid pagination',
+        400
+      )
+
     }
 
     const filter = {}
 
+    // Filter By Payment Status
+
     if (status) {
 
       if (
-        !['Pending', 'Paid', 'Rejected'].includes(status)
+
+        ['Pending', 'Paid', 'Rejected']
+          .includes(status) === false
+
       ) {
-        throw createError('Invalid status', 400)
+
+        throw createError(
+          'Invalid status',
+          400
+        )
+
       }
 
       filter.status = status
 
     }
 
+    // Filter By Payment Method
+
     if (method) {
 
       if (
+
         ![
+
           'Cash',
+
           'JazzCash',
+
           'EasyPaisa',
+
           'Bank Transfer'
+
         ].includes(method)
+
       ) {
-        throw createError('Invalid payment method', 400)
+
+        throw createError(
+          'Invalid payment method',
+          400
+        )
+
       }
 
       filter.method = method
 
     }
 
-    const [payments, totalPayments] = await Promise.all([
+    // Fetch Payments
 
-      Payment.find(filter)
-        .select('+paymentProof')
-        .sort({ createdAt: -1, _id: -1 })
-        .skip((pageNumber - 1) * limitNumber)
-        .limit(limitNumber),
+    const [payments, totalPayments] =
+      await Promise.all([
 
-      Payment.countDocuments(filter)
+        Payment.find(filter)
 
-    ])
+          .select('+paymentProof')
+
+          .sort({
+
+            createdAt: -1,
+
+            _id: -1
+
+          })
+
+          .skip(
+
+            (pageNumber - 1) * limitNumber
+
+          )
+
+          .limit(limitNumber),
+
+        Payment.countDocuments(filter)
+
+      ])
 
     return res.status(200).json({
+
       success: true,
+
       totalPayments,
+
       currentPage: pageNumber,
+
       totalPages: Math.ceil(
+
         totalPayments / limitNumber
+
       ),
+
       payments: payments.map(serializePayment)
+
     })
 
   } catch (error) {
@@ -440,29 +931,53 @@ export async function getPayments(req, res) {
 
 }
 
-// Get Logged-in Member Payment History
+// ========================================
+// GET LOGGED-IN MEMBER PAYMENT HISTORY
+// ========================================
 
 export async function getMyPayments(req, res) {
 
   try {
 
     const member = await Member.findOne({
+
       userId: req.user._id
+
     })
 
     if (!member) {
-      throw createError('Member not found', 404)
+
+      throw createError(
+        'Member not found',
+        404
+      )
+
     }
 
-    const payments = await Payment.find({
-      memberId: member._id
-    })
-      .select('+paymentProof')
-      .sort({ createdAt: -1 })
+    const filter = { memberId: member._id }
+    const paginated = req.query.page !== undefined || req.query.limit !== undefined
+    const { page = '1', limit = '10' } = req.query
+    const currentPage = Number(page)
+    const pageSize = Number(limit)
+
+    if (typeof page !== 'string' || typeof limit !== 'string' ||
+        !Number.isSafeInteger(currentPage) || currentPage < 1 || currentPage > 100000 ||
+        !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 100) {
+      throw createError('Invalid pagination', 400)
+    }
+
+    // Preserve the full history for older clients that send no pagination parameters.
+    const query = Payment.find(filter).select('+paymentProof').sort({ createdAt: -1, _id: -1 })
+    if (paginated) query.skip((currentPage - 1) * pageSize).limit(pageSize)
+    const [payments, total] = await Promise.all([
+      query,
+      paginated ? Payment.countDocuments(filter) : null
+    ])
 
     return res.status(200).json({
       success: true,
-      totalPayments: payments.length,
+      totalPayments: total ?? payments.length,
+      ...(paginated && { currentPage, totalPages: Math.ceil(total / pageSize) }),
       payments: payments.map(serializePayment)
     })
 
@@ -474,7 +989,9 @@ export async function getMyPayments(req, res) {
 
 }
 
-// Get Single Payment
+// ========================================
+// GET SINGLE PAYMENT
+// ========================================
 
 export async function getPayment(req, res) {
 
@@ -483,42 +1000,73 @@ export async function getPayment(req, res) {
     const { id } = req.params
 
     if (!mongoose.isObjectIdOrHexString(id)) {
-      throw createError('Invalid payment ID', 400)
+
+      throw createError(
+        'Invalid payment ID',
+        400
+      )
+
     }
 
     const filter = {
+
       _id: id
+
     }
+
+    // Verify Payment Ownership
 
     if (req.user.role === 'member') {
 
       const member = await Member.findOne({
+
         userId: req.user._id
+
       })
 
       if (!member) {
-        throw createError('Member not found', 404)
+
+        throw createError(
+          'Member not found',
+          404
+        )
+
       }
 
       filter.memberId = member._id
 
     } else if (req.user.role !== 'admin') {
 
-      throw createError('Access denied', 403)
+      throw createError(
+        'Access denied',
+        403
+      )
 
     }
 
+    // Fetch Payment
+
     const payment = await Payment.findOne(
+
       filter
+
     ).select('+paymentProof')
 
     if (!payment) {
-      throw createError('Payment not found', 404)
+
+      throw createError(
+        'Payment not found',
+        404
+      )
+
     }
 
     return res.status(200).json({
+
       success: true,
+
       payment: serializePayment(payment)
+
     })
 
   } catch (error) {
@@ -529,7 +1077,9 @@ export async function getPayment(req, res) {
 
 }
 
-// Approve Payment - Admin Only
+// ========================================
+// APPROVE PAYMENT - ADMIN ONLY
+// ========================================
 
 export async function approvePayment(req, res) {
 
@@ -537,85 +1087,215 @@ export async function approvePayment(req, res) {
 
     const { id } = req.params
 
-    if (!mongoose.isObjectIdOrHexString(id)) {
-      throw createError('Invalid payment ID', 400)
+    // Validate Admin Access
+
+    if (
+
+      req.user?.role !== 'admin' ||
+
+      req.user.isVerified !== true ||
+
+      !mongoose.isObjectIdOrHexString(req.user._id)
+
+    ) {
+
+      throw createError(
+        'Access denied',
+        403
+      )
+
     }
 
-    const result = await mongoose.connection.transaction(
-      async (session) => {
+    // Require Actual Payment Verification
 
-        const payment = await Payment.findById(id)
-          .select('+paymentProof')
-          .session(session)
+    if (req.body?.paymentReceivedConfirmed !== true) {
 
-        if (!payment) {
-          throw createError('Payment not found', 404)
-        }
+      throw createError(
 
-        if (payment.status !== 'Pending') {
-          throw createError(
-            'Only pending payments can be approved',
-            409
+        'Confirm that actual payment was independently verified before approval',
+
+        400
+
+      )
+
+    }
+
+    // Validate Payment ID
+
+    if (!mongoose.isObjectIdOrHexString(id)) {
+
+      throw createError(
+        'Invalid payment ID',
+        400
+      )
+
+    }
+
+    // ========================================
+    // APPROVE PAYMENT TRANSACTION
+    // ========================================
+
+    const result =
+      await mongoose.connection.transaction(
+
+        async session => {
+
+          const payment = await Payment.findById(id)
+
+            .select('+paymentProof')
+
+            .session(session)
+
+          if (!payment) {
+
+            throw createError(
+              'Payment not found',
+              404
+            )
+
+          }
+
+          // Approve Pending Payments Only
+
+          if (payment.status !== 'Pending') {
+
+            throw createError(
+
+              'Only pending payments can be approved',
+
+              409
+
+            )
+
+          }
+
+          // Get Membership Record
+
+          const member = await Member.findById(
+
+            payment.memberId
+
+          ).session(session)
+
+          if (!member) {
+
+            throw createError(
+              'Member not found',
+              404
+            )
+
+          }
+
+          // Verify Membership Authorization
+          // Before Activation
+
+          ensurePaymentSubmissionAuthorized(
+
+            member,
+
+            req.user,
+
+            req.body?.guardianManagedPaymentConfirmed
+
           )
+
+          // Validate Payment Plan
+
+          const plan = await Plan.findById(
+
+            payment.planId
+
+          ).session(session)
+
+          if (!plan) {
+
+            throw createError(
+              'Payment plan not found',
+              404
+            )
+
+          }
+
+          // ========================================
+          // CALCULATE MEMBERSHIP EXPIRY
+          // ========================================
+
+          const currentExpiry =
+
+            member.status === 'Pending'
+
+              ? null
+
+              : member.expiry
+
+          const newExpiry = calculateExpiry(
+
+            currentExpiry,
+
+            payment.duration
+
+          )
+
+          // ========================================
+          // ACTIVATE OR RENEW MEMBERSHIP
+          // ========================================
+
+          member.plan = payment.planId
+
+          member.expiry = newExpiry
+
+          member.status = 'Active'
+
+          await member.save({
+
+            session
+
+          })
+
+          // ========================================
+          // UPDATE PAYMENT STATUS
+          // ========================================
+
+          payment.status = 'Paid'
+
+          payment.approvedAt = new Date()
+
+          payment.approvedBy = req.user._id
+
+          payment.membershipExpiry = newExpiry
+
+          await payment.save({
+
+            session
+
+          })
+
+          return {
+
+            payment,
+
+            member
+
+          }
+
         }
 
-        const member = await Member.findById(
-          payment.memberId
-        ).session(session)
+      )
 
-        if (!member) {
-          throw createError('Member not found', 404)
-        }
-
-        const plan = await Plan.findById(
-          payment.planId
-        ).session(session)
-
-        if (!plan) {
-          throw createError('Payment plan not found', 404)
-        }
-
-        const currentExpiry =
-          member.status === 'Pending'
-            ? null
-            : member.expiry
-
-        const newExpiry = calculateExpiry(
-          currentExpiry,
-          payment.duration
-        )
-
-        member.plan = payment.planId
-
-        member.expiry = newExpiry
-
-        member.status = 'Active'
-
-        await member.save({ session })
-
-        payment.status = 'Paid'
-
-        payment.approvedAt = new Date()
-
-        payment.approvedBy = req.user._id
-
-        payment.membershipExpiry = newExpiry
-
-        await payment.save({ session })
-
-        return {
-          payment,
-          member
-        }
-
-      }
-    )
+    // Return Success Response
 
     return res.status(200).json({
+
       success: true,
-      message: 'Payment approved and membership activated',
+
+      message:
+
+        'Payment approved and membership activated',
+
       payment: serializePayment(result.payment),
+
       member: result.member
+
     })
 
   } catch (error) {
@@ -626,7 +1306,9 @@ export async function approvePayment(req, res) {
 
 }
 
-// Reject Payment - Admin Only
+// ========================================
+// REJECT PAYMENT - ADMIN ONLY
+// ========================================
 
 export async function rejectPayment(req, res) {
 
@@ -637,48 +1319,88 @@ export async function rejectPayment(req, res) {
     const { reason } = req.body || {}
 
     if (!mongoose.isObjectIdOrHexString(id)) {
-      throw createError('Invalid payment ID', 400)
-    }
 
-    if (
-      typeof reason !== 'string' ||
-      !reason.trim() ||
-      reason.length > 500
-    ) {
       throw createError(
-        'A valid rejection reason is required',
+        'Invalid payment ID',
         400
       )
+
     }
 
-    const payment = await Payment.findOneAndUpdate(
-      {
-        _id: id,
-        status: 'Pending'
-      },
-      {
-        $set: {
-          status: 'Rejected',
-          rejectionReason: reason.trim()
+    // Validate Rejection Reason
+
+    if (
+
+      typeof reason !== 'string' ||
+
+      !reason.trim() ||
+
+      reason.length > 500
+
+    ) {
+
+      throw createError(
+
+        'A valid rejection reason is required',
+
+        400
+
+      )
+
+    }
+
+    // Reject Pending Payment
+
+    const payment =
+      await Payment.findOneAndUpdate(
+
+        {
+
+          _id: id,
+
+          status: 'Pending'
+
+        },
+
+        {
+
+          $set: {
+
+            status: 'Rejected',
+
+            rejectionReason: reason.trim()
+
+          }
+
+        },
+
+        {
+
+          returnDocument: 'after',
+
+          runValidators: true
+
         }
-      },
-      {
-        new: true,
-        runValidators: true
-      }
-    ).select('+paymentProof')
+
+      ).select('+paymentProof')
 
     if (!payment) {
+
       throw createError(
         'Pending payment not found',
         409
       )
+
     }
 
     return res.status(200).json({
+
       success: true,
+
       message: 'Payment rejected successfully',
+
       payment: serializePayment(payment)
+
     })
 
   } catch (error) {
@@ -689,7 +1411,9 @@ export async function rejectPayment(req, res) {
 
 }
 
-// Get Payment Receipt
+// ========================================
+// GET PAYMENT RECEIPT
+// ========================================
 
 export async function getReceipt(req, res) {
 
@@ -698,53 +1422,93 @@ export async function getReceipt(req, res) {
     const { id } = req.params
 
     if (!mongoose.isObjectIdOrHexString(id)) {
-      throw createError('Invalid payment ID', 400)
+
+      throw createError(
+        'Invalid payment ID',
+        400
+      )
+
     }
 
     const filter = {
+
       _id: id,
+
       status: 'Paid'
+
     }
+
+    // Verify Receipt Ownership
 
     if (req.user.role === 'member') {
 
       const member = await Member.findOne({
+
         userId: req.user._id
+
       })
 
       if (!member) {
-        throw createError('Member not found', 404)
+
+        throw createError(
+          'Member not found',
+          404
+        )
+
       }
 
       filter.memberId = member._id
 
     } else if (req.user.role !== 'admin') {
 
-      throw createError('Access denied', 403)
+      throw createError(
+        'Access denied',
+        403
+      )
 
     }
+
+    // Get Paid Payment
 
     const payment = await Payment.findOne(filter)
 
     if (!payment) {
-      throw createError('Paid receipt not found', 404)
+
+      throw createError(
+        'Paid receipt not found',
+        404
+      )
+
     }
+
+    // Return Payment Receipt
 
     return res.status(200).json({
 
       success: true,
 
       receipt: {
+
         receiptNumber: `PAY-${payment._id}`,
+
         memberName: payment.memberName,
+
         plan: payment.requestedPlan,
+
         amount: payment.amount,
+
         currency: 'PKR',
+
         method: payment.method,
+
         duration: payment.duration,
+
         date: payment.approvedAt,
+
         expiry: payment.membershipExpiry,
+
         status: payment.status
+
       }
 
     })
@@ -757,7 +1521,9 @@ export async function getReceipt(req, res) {
 
 }
 
-// Securely View Payment Screenshot
+// ========================================
+// SECURELY VIEW PAYMENT SCREENSHOT
+// ========================================
 
 export async function getPaymentProof(req, res) {
 
@@ -766,11 +1532,18 @@ export async function getPaymentProof(req, res) {
     const { id } = req.params
 
     if (!mongoose.isObjectIdOrHexString(id)) {
-      throw createError('Invalid payment ID', 400)
+
+      throw createError(
+        'Invalid payment ID',
+        400
+      )
+
     }
 
     const filter = {
+
       _id: id
+
     }
 
     // Members Can Only View Their Own Screenshots
@@ -778,67 +1551,98 @@ export async function getPaymentProof(req, res) {
     if (req.user.role === 'member') {
 
       const member = await Member.findOne({
+
         userId: req.user._id
+
       }).select('_id')
 
       if (!member) {
-        throw createError('Member not found', 404)
+
+        throw createError(
+          'Member not found',
+          404
+        )
+
       }
 
       filter.memberId = member._id
 
     } else if (req.user.role !== 'admin') {
 
-      throw createError('Access denied', 403)
+      throw createError(
+        'Access denied',
+        403
+      )
 
     }
 
+    // Fetch Private Payment Proof
+
     const payment = await Payment.findOne(
+
       filter
+
     ).select('+paymentProof')
 
     const proof = payment?.paymentProof
 
     if (!proof?.publicId) {
+
       throw createError(
         'Payment screenshot not found',
         404
       )
+
     }
 
+    // Validate Screenshot Format
+
     const mimeTypes = {
+
       jpg: 'image/jpeg',
+
       jpeg: 'image/jpeg',
+
       png: 'image/png',
+
       webp: 'image/webp'
+
     }
 
     const mime = mimeTypes[proof.format]
 
     if (!mime) {
+
       throw createError(
         'Invalid screenshot format',
         409
       )
+
     }
 
     // Generate Private Signed Cloudinary URL
 
-    const url = cloudinary.url(proof.publicId, {
+    const url = cloudinary.url(
 
-      secure: true,
+      proof.publicId,
 
-      resource_type: 'image',
+      {
 
-      type: 'authenticated',
+        secure: true,
 
-      sign_url: true,
+        resource_type: 'image',
 
-      version: proof.version,
+        type: 'authenticated',
 
-      format: proof.format
+        sign_url: true,
 
-    })
+        version: proof.version,
+
+        format: proof.format
+
+      }
+
+    )
 
     // Fetch Screenshot Through Backend
 
@@ -851,8 +1655,16 @@ export async function getPaymentProof(req, res) {
     })
 
     if (!response.ok || !response.body) {
-      throw new Error('Payment screenshot unavailable')
+
+      throw new Error(
+
+        'Payment screenshot unavailable'
+
+      )
+
     }
+
+    // Validate Screenshot Size
 
     const chunks = []
 
@@ -863,12 +1675,20 @@ export async function getPaymentProof(req, res) {
       size += chunk.byteLength
 
       if (size > 5 * 1024 * 1024) {
-        throw new Error('Screenshot exceeds size limit')
+
+        throw new Error(
+
+          'Screenshot exceeds size limit'
+
+        )
+
       }
 
       chunks.push(Buffer.from(chunk))
 
     }
+
+    // Secure Response Headers
 
     res.set({
 
@@ -882,7 +1702,9 @@ export async function getPaymentProof(req, res) {
 
     })
 
-    return res.send(Buffer.concat(chunks))
+    // Stream large proofs after checking the full size, without allocating a second copy.
+    for (const chunk of chunks) res.write(chunk)
+    return res.end()
 
   } catch (error) {
 

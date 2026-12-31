@@ -1,9 +1,11 @@
-
+import { publicList } from '../utils/publicDelivery.js'
 import mongoose from 'mongoose'
 import Gallery from '../models/Gallery.js'
 import cloudinary from '../config/cloudinary.js'
 
-// Allowed Gallery Fields
+// ========================================
+// ALLOWED GALLERY FIELDS
+// ========================================
 
 const allowedFields = [
   'title',
@@ -25,7 +27,9 @@ const publicFields =
 const adminFields =
   'title description image altText displayOrder status createdAt updatedAt'
 
-// Upload Image to Cloudinary
+// ========================================
+// UPLOAD IMAGE TO CLOUDINARY
+// ========================================
 
 function uploadImage(file) {
 
@@ -74,36 +78,71 @@ function uploadImage(file) {
 
 }
 
-// Remove Unused Cloudinary Image
+// ========================================
+// REMOVE UNUSED CLOUDINARY IMAGE
+// ========================================
 
 async function deleteCloudinaryImage(publicId) {
 
-  if (
-    !publicId ||
-    !publicId.startsWith('fitgym-pro/gallery/')
-  ) {
+  // No Cloudinary Image To Delete
+
+  if (!publicId) {
 
     return true
 
   }
 
+  // Verify Cloudinary Public ID
+
+  if (
+
+    typeof publicId !== 'string' ||
+
+    !publicId.startsWith('fitgym-pro/gallery/')
+
+  ) {
+
+    console.warn('Unexpected gallery public ID')
+
+    return false
+
+  }
+
   try {
 
+    // Check Whether Another Gallery References Image
+
     const referenced = await Gallery.exists({
+
       publicId
+
     }).exec()
 
-    if (referenced) return true
+    if (referenced) {
+
+      return true
+
+    }
+
+    // Delete Cloudinary Image
 
     const result = await cloudinary.uploader.destroy(
+
       publicId,
+
       {
+
         resource_type: 'image',
+
         invalidate: true
+
       }
+
     )
 
-    return ['ok', 'not found'].includes(result.result)
+    return ['ok', 'not found'].includes(
+      result.result
+    )
 
   } catch {
 
@@ -115,7 +154,9 @@ async function deleteCloudinaryImage(publicId) {
 
 }
 
-// Normalize Gallery Form Data
+// ========================================
+// NORMALIZE GALLERY FORM DATA
+// ========================================
 
 function normalizeData(body = {}) {
 
@@ -123,23 +164,34 @@ function normalizeData(body = {}) {
 
   for (const field of allowedFields) {
 
-    if (!Object.hasOwn(body || {}, field)) continue
+    if (!Object.hasOwn(body || {}, field)) {
+
+      continue
+
+    }
 
     const value = body[field]
 
     if (field === 'displayOrder') {
 
       data[field] =
+
         typeof value === 'string' &&
+
         /^\d+$/.test(value.trim())
+
           ? Number(value)
+
           : value
 
     } else {
 
       data[field] =
+
         typeof value === 'string'
+
           ? value.trim()
+
           : value
 
     }
@@ -150,50 +202,78 @@ function normalizeData(body = {}) {
 
 }
 
-// Validate Gallery Data
+// ========================================
+// VALIDATE GALLERY DATA
+// ========================================
 
 function validateGallery(data) {
 
+  // Validate Title
+
   if (
+
     typeof data.title !== 'string' ||
+
     data.title.length < 2 ||
+
     data.title.length > 100
+
   ) {
 
     return 'Title must contain 2 to 100 characters'
 
   }
 
+  // Validate Description
+
   if (
+
     typeof data.description !== 'string' ||
+
     data.description.length > 500
+
   ) {
 
     return 'Description must not exceed 500 characters'
 
   }
 
+  // Validate Alt Text
+
   if (
+
     typeof data.altText !== 'string' ||
+
     data.altText.length > 150
+
   ) {
 
     return 'Alt text must not exceed 150 characters'
 
   }
 
+  // Validate Display Order
+
   if (
+
     !Number.isInteger(data.displayOrder) ||
+
     data.displayOrder < 0 ||
+
     data.displayOrder > 10000
+
   ) {
 
     return 'Display order must be between 0 and 10000'
 
   }
 
+  // Validate Gallery Status
+
   if (
+
     !['Published', 'Hidden'].includes(data.status)
+
   ) {
 
     return 'Invalid gallery status'
@@ -204,17 +284,29 @@ function validateGallery(data) {
 
 }
 
-// Validate Uploaded File
+// ========================================
+// VALIDATE UPLOADED FILE
+// ========================================
 
 function validateFile(file) {
 
-  if (!file) return null
+  if (!file) {
+
+    return null
+
+  }
 
   const allowedTypes = [
+
     'image/jpeg',
+
     'image/png',
+
     'image/webp'
+
   ]
+
+  // Validate Image Type
 
   if (!allowedTypes.includes(file.mimetype)) {
 
@@ -222,13 +314,20 @@ function validateFile(file) {
 
   }
 
+  // Validate Image Buffer And Size
+  // Maximum Size: 4 MB
+
   if (
+
     !Buffer.isBuffer(file.buffer) ||
+
     file.buffer.length <= 0 ||
-    file.buffer.length > 5 * 1024 * 1024
+
+    file.buffer.length > 4 * 1024 * 1024
+
   ) {
 
-    return 'Image must be between 1 byte and 5 MB'
+    return 'Image must be between 1 byte and 4 MB'
 
   }
 
@@ -236,12 +335,16 @@ function validateFile(file) {
 
 }
 
-// Remove Internal Cloudinary Metadata
+// ========================================
+// REMOVE INTERNAL CLOUDINARY METADATA
+// ========================================
 
 function serializeGallery(item) {
 
   const data = item.toObject
+
     ? item.toObject()
+
     : { ...item }
 
   delete data.publicId
@@ -252,14 +355,21 @@ function serializeGallery(item) {
 
 }
 
-// Handle Controller Errors
+// ========================================
+// HANDLE CONTROLLER ERRORS
+// ========================================
 
 function handleError(res, error) {
 
   console.error(
+
     'Gallery controller error:',
+
     error.name
+
   )
+
+  // Mongoose Validation Error
 
   if (error.name === 'ValidationError') {
 
@@ -273,6 +383,8 @@ function handleError(res, error) {
 
   }
 
+  // Internal Server Error
+
   return res.status(500).json({
 
     success: false,
@@ -283,31 +395,25 @@ function handleError(res, error) {
 
 }
 
+// ========================================
 // GET PUBLIC GALLERY
+// ========================================
 
 async function getPublicGallery(req, res) {
 
   try {
 
-    const gallery = await Gallery.find({
+    // Only Return Published Images
+
+    return await publicList(req, res, 'gallery', Gallery.find({
 
       status: 'Published'
 
     })
+
       .select(publicFields)
-      .sort(gallerySort)
-      .lean()
-      .exec()
 
-    return res.status(200).json({
-
-      success: true,
-
-      totalImages: gallery.length,
-
-      gallery
-
-    })
+      .sort(gallerySort), 'totalImages')
 
   } catch (error) {
 
@@ -317,20 +423,34 @@ async function getPublicGallery(req, res) {
 
 }
 
+// ========================================
 // GET ADMIN GALLERY
+// ========================================
 
 async function getGallery(req, res) {
 
   try {
 
-    const { status, search } = req.query
+    const {
+
+      status,
+
+      search
+
+    } = req.query
 
     const filter = {}
+
+    // ====================================
+    // FILTER BY STATUS
+    // ====================================
 
     if (status) {
 
       if (
+
         !['Published', 'Hidden'].includes(status)
+
       ) {
 
         return res.status(400).json({
@@ -347,11 +467,18 @@ async function getGallery(req, res) {
 
     }
 
+    // ====================================
+    // SEARCH GALLERY
+    // ====================================
+
     if (search !== undefined) {
 
       if (
+
         typeof search !== 'string' ||
+
         search.length > 100
+
       ) {
 
         return res.status(400).json({
@@ -364,8 +491,12 @@ async function getGallery(req, res) {
 
       }
 
+      // Prevent Regex Injection
+
       const safeSearch = search
+
         .trim()
+
         .replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
       if (safeSearch) {
@@ -373,17 +504,27 @@ async function getGallery(req, res) {
         filter.$or = [
 
           {
+
             title: {
+
               $regex: safeSearch,
+
               $options: 'i'
+
             }
+
           },
 
           {
+
             description: {
+
               $regex: safeSearch,
+
               $options: 'i'
+
             }
+
           }
 
         ]
@@ -392,10 +533,18 @@ async function getGallery(req, res) {
 
     }
 
+    // ====================================
+    // FETCH GALLERY IMAGES
+    // ====================================
+
     const gallery = await Gallery.find(filter)
+
       .select(adminFields)
+
       .sort(gallerySort)
+
       .lean()
+
       .exec()
 
     return res.status(200).json({
@@ -416,13 +565,17 @@ async function getGallery(req, res) {
 
 }
 
+// ========================================
 // GET SINGLE GALLERY IMAGE
+// ========================================
 
 async function getGalleryImage(req, res) {
 
   try {
 
     const { id } = req.params
+
+    // Validate Gallery ID
 
     if (!mongoose.isObjectIdOrHexString(id)) {
 
@@ -436,9 +589,14 @@ async function getGalleryImage(req, res) {
 
     }
 
+    // Find Gallery Image
+
     const gallery = await Gallery.findById(id)
+
       .select(adminFields)
+
       .lean()
+
       .exec()
 
     if (!gallery) {
@@ -469,7 +627,9 @@ async function getGalleryImage(req, res) {
 
 }
 
+// ========================================
 // ADD NEW GALLERY IMAGE
+// ========================================
 
 async function addGalleryImage(req, res) {
 
@@ -478,6 +638,10 @@ async function addGalleryImage(req, res) {
   let saved = false
 
   try {
+
+    // ====================================
+    // PREPARE GALLERY DATA
+    // ====================================
 
     const data = {
 
@@ -495,7 +659,10 @@ async function addGalleryImage(req, res) {
 
     }
 
-    const validationError = validateGallery(data)
+    // Validate Gallery Data
+
+    const validationError =
+      validateGallery(data)
 
     if (validationError) {
 
@@ -509,6 +676,8 @@ async function addGalleryImage(req, res) {
 
     }
 
+    // Require Gallery Image
+
     if (!req.file) {
 
       return res.status(400).json({
@@ -520,6 +689,8 @@ async function addGalleryImage(req, res) {
       })
 
     }
+
+    // Validate Uploaded File
 
     const fileError = validateFile(req.file)
 
@@ -535,7 +706,9 @@ async function addGalleryImage(req, res) {
 
     }
 
-    // Upload Image
+    // ====================================
+    // UPLOAD IMAGE TO CLOUDINARY
+    // ====================================
 
     try {
 
@@ -553,7 +726,9 @@ async function addGalleryImage(req, res) {
 
     }
 
-    // Save Image Information
+    // ====================================
+    // SAVE IMAGE INFORMATION TO MONGODB
+    // ====================================
 
     const gallery = await Gallery.create({
 
@@ -579,17 +754,28 @@ async function addGalleryImage(req, res) {
 
   } catch (error) {
 
+    // Cleanup Uploaded Image On Confirmed Failure
+
     if (
+
       uploadedImage &&
+
       !saved &&
+
       (
+
         error.name === 'ValidationError' ||
+
         error.code === 11000
+
       )
+
     ) {
 
       await deleteCloudinaryImage(
+
         uploadedImage.public_id
+
       )
 
     }
@@ -600,7 +786,9 @@ async function addGalleryImage(req, res) {
 
 }
 
+// ========================================
 // UPDATE GALLERY IMAGE
+// ========================================
 
 async function updateGalleryImage(req, res) {
 
@@ -611,6 +799,8 @@ async function updateGalleryImage(req, res) {
   try {
 
     const { id } = req.params
+
+    // Validate Gallery ID
 
     if (!mongoose.isObjectIdOrHexString(id)) {
 
@@ -624,9 +814,16 @@ async function updateGalleryImage(req, res) {
 
     }
 
+    // ====================================
+    // FIND EXISTING GALLERY IMAGE
+    // ====================================
+
     const gallery = await Gallery.findById(id)
+
       .select('+publicId')
+
       .lean()
+
       .exec()
 
     if (!gallery) {
@@ -641,11 +838,18 @@ async function updateGalleryImage(req, res) {
 
     }
 
+    // Normalize Update Data
+
     const updates = normalizeData(req.body)
 
+    // Reject Empty Update Request
+
     if (
+
       Object.keys(updates).length === 0 &&
+
       !req.file
+
     ) {
 
       return res.status(400).json({
@@ -658,6 +862,8 @@ async function updateGalleryImage(req, res) {
 
     }
 
+    // Merge Existing And Updated Data
+
     const mergedData = {
 
       ...gallery,
@@ -666,8 +872,12 @@ async function updateGalleryImage(req, res) {
 
     }
 
+    // Validate Gallery Data
+
     const validationError = validateGallery(
+
       mergedData
+
     )
 
     if (validationError) {
@@ -681,6 +891,8 @@ async function updateGalleryImage(req, res) {
       })
 
     }
+
+    // Validate Replacement Image
 
     const fileError = validateFile(req.file)
 
@@ -696,9 +908,13 @@ async function updateGalleryImage(req, res) {
 
     }
 
+    // Preserve Previous Cloudinary Public ID
+
     const oldPublicId = gallery.publicId
 
-    // Remove Unchanged Fields
+    // ====================================
+    // REMOVE UNCHANGED FIELDS
+    // ====================================
 
     for (const field of Object.keys(updates)) {
 
@@ -713,8 +929,11 @@ async function updateGalleryImage(req, res) {
     // Avoid Unnecessary Database Writes
 
     if (
+
       Object.keys(updates).length === 0 &&
+
       !req.file
+
     ) {
 
       return res.status(200).json({
@@ -731,7 +950,9 @@ async function updateGalleryImage(req, res) {
 
     }
 
-    // Upload Replacement Image
+    // ====================================
+    // UPLOAD REPLACEMENT IMAGE
+    // ====================================
 
     if (req.file) {
 
@@ -757,38 +978,56 @@ async function updateGalleryImage(req, res) {
 
     }
 
-    // Update MongoDB First
+    // ====================================
+    // UPDATE MONGODB FIRST
+    // ====================================
 
     const updatedGallery =
+
       await Gallery.findOneAndUpdate(
 
         {
+
           _id: id,
 
           updatedAt: gallery.updatedAt
+
         },
 
         {
+
           $set: updates
+
         },
 
         {
-          new: true,
+
+          returnDocument: 'after',
 
           runValidators: true
+
         }
 
       )
+
         .select(adminFields)
+
         .lean()
+
         .exec()
+
+    // ====================================
+    // HANDLE CONCURRENT UPDATE CONFLICT
+    // ====================================
 
     if (!updatedGallery) {
 
       if (uploadedImage) {
 
         await deleteCloudinaryImage(
+
           uploadedImage.public_id
+
         )
 
       }
@@ -798,6 +1037,7 @@ async function updateGalleryImage(req, res) {
         success: false,
 
         message:
+
           'Gallery changed during editing. Please refresh and try again.'
 
       })
@@ -806,18 +1046,26 @@ async function updateGalleryImage(req, res) {
 
     saved = true
 
-    // Delete Previous Image After Successful Update
+    // ====================================
+    // DELETE PREVIOUS CLOUDINARY IMAGE
+    // ====================================
 
     let cleanupSuccess = true
 
     if (
+
       uploadedImage &&
+
       oldPublicId &&
+
       oldPublicId !== uploadedImage.public_id
+
     ) {
 
       cleanupSuccess = await deleteCloudinaryImage(
+
         oldPublicId
+
       )
 
     }
@@ -836,17 +1084,28 @@ async function updateGalleryImage(req, res) {
 
   } catch (error) {
 
+    // Cleanup Replacement Image On Confirmed Failure
+
     if (
+
       uploadedImage &&
+
       !saved &&
+
       (
+
         error.name === 'ValidationError' ||
+
         error.code === 11000
+
       )
+
     ) {
 
       await deleteCloudinaryImage(
+
         uploadedImage.public_id
+
       )
 
     }
@@ -857,13 +1116,17 @@ async function updateGalleryImage(req, res) {
 
 }
 
+// ========================================
 // DELETE GALLERY IMAGE
+// ========================================
 
 async function deleteGalleryImage(req, res) {
 
   try {
 
     const { id } = req.params
+
+    // Validate Gallery ID
 
     if (!mongoose.isObjectIdOrHexString(id)) {
 
@@ -877,15 +1140,20 @@ async function deleteGalleryImage(req, res) {
 
     }
 
-    // Remove MongoDB Record First
+    // ====================================
+    // REMOVE MONGODB RECORD FIRST
+    // ====================================
 
     const gallery = await Gallery.findOneAndDelete({
 
       _id: id
 
     })
-      .select('_id publicId')
+
+      .select('_id +publicId')
+
       .lean()
+
       .exec()
 
     if (!gallery) {
@@ -900,11 +1168,16 @@ async function deleteGalleryImage(req, res) {
 
     }
 
-    // Remove Cloudinary Image
+    // ====================================
+    // REMOVE CLOUDINARY IMAGE
+    // ====================================
 
     const cleanupSuccess =
+
       await deleteCloudinaryImage(
+
         gallery.publicId
+
       )
 
     return res.status(200).json({
@@ -925,7 +1198,9 @@ async function deleteGalleryImage(req, res) {
 
 }
 
-// Export Gallery Controllers
+// ========================================
+// EXPORT GALLERY CONTROLLERS
+// ========================================
 
 export {
 

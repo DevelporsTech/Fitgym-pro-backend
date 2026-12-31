@@ -11,7 +11,6 @@ export async function sendOtp(req, res) {
 
   try {
 
-    console.log('Send OTP API called')
 
     const { email } = req.body || {}
 
@@ -26,7 +25,7 @@ export async function sendOtp(req, res) {
 
     const user = await User.findOne({
       email: normalizedEmail,
-      role: 'member',
+      role: 'member', isActive: true,
       isVerified: false
     })
 
@@ -37,13 +36,11 @@ export async function sendOtp(req, res) {
 
     if (!user) {
 
-      console.log('No unverified member found')
 
       return res.json(successResponse)
 
     }
 
-    console.log('Unverified member found')
 
     const now = new Date()
 
@@ -55,7 +52,6 @@ export async function sendOtp(req, res) {
 
     const otpHash = hashOtp(normalizedEmail, otp)
 
-    console.log('OTP generated successfully')
 
     try {
 
@@ -79,26 +75,17 @@ export async function sendOtp(req, res) {
         },
         {
           upsert: true,
-          new: true,
+          returnDocument: 'after',
           runValidators: true
         }
       )
 
-      console.log('OTP saved in MongoDB')
 
     } catch (error) {
 
       if (error.code === 11000) {
-
-        console.log('OTP cooldown is active')
-
-        return res.status(429).json({
-          success: false,
-          message: 'Please wait before requesting another OTP'
-        })
-
+        return res.json(successResponse)
       }
-
       throw error
 
     }
@@ -172,7 +159,6 @@ export async function sendOtp(req, res) {
 
     try {
 
-      console.log('Sending verification email...')
 
       await sendEmail(
         normalizedEmail,
@@ -180,7 +166,6 @@ export async function sendOtp(req, res) {
         html
       )
 
-      console.log('Email accepted by SMTP server')
 
     } catch (error) {
 
@@ -216,7 +201,6 @@ export async function verifyOtp(req, res) {
 
   try {
 
-    console.log('Verify OTP API called')
 
     const { email, otp } = req.body || {}
 
@@ -250,7 +234,7 @@ export async function verifyOtp(req, res) {
             $inc: { attempts: 1 }
           },
           {
-            new: true,
+            returnDocument: 'after',
             session
           }
         ).select('+otpHash')
@@ -266,7 +250,7 @@ export async function verifyOtp(req, res) {
         const user = await User.findOneAndUpdate(
           {
             email: normalizedEmail,
-            role: 'member',
+            role: 'member', isActive: true,
             isVerified: false
           },
           {
@@ -275,7 +259,7 @@ export async function verifyOtp(req, res) {
             }
           },
           {
-            new: true,
+            returnDocument: 'after',
             session
           }
         )
@@ -296,7 +280,6 @@ export async function verifyOtp(req, res) {
 
     if (!verified) {
 
-      console.log('OTP verification unsuccessful')
 
       return res.status(400).json({
         success: false,
@@ -305,7 +288,6 @@ export async function verifyOtp(req, res) {
 
     }
 
-    console.log('Email verified successfully')
 
     return res.status(200).json({
       success: true,

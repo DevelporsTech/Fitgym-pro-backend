@@ -1,7 +1,42 @@
 import mongoose from 'mongoose'
+import { validOrigin, validShareImage, validSocialLinks, validText } from '../utils/publicSeo.js'
+
+// ========================================
+// DEFAULT CHATBOT QUICK QUESTIONS
+// ========================================
+
+const defaultChatbotQuestions = [
+
+  'How can you help me?',
+  'What is a free fitness account?',
+  'What are your membership plans?',
+  'Is age eligibility required?',
+  'How does guardian approval work?',
+  'Show me your trainers',
+  'Show me exercises',
+  'Show me workouts',
+  'Show me diet plans',
+  'What are your gym timings?'
+
+]
+
+// ========================================
+// GYM SETTINGS SCHEMA
+// ========================================
+
+function hideSplashId(_doc, value) {
+  delete value.splashLogoPublicId
+  return value
+}
 
 const settingsSchema = new mongoose.Schema(
+
   {
+
+    // ========================================
+    // SINGLE SETTINGS DOCUMENT
+    // ========================================
+
     key: {
       type: String,
       required: true,
@@ -10,7 +45,9 @@ const settingsSchema = new mongoose.Schema(
       default: 'gym-settings'
     },
 
-    // General Gym Settings
+    // ========================================
+    // GENERAL GYM SETTINGS
+    // ========================================
 
     gymName: {
       type: String,
@@ -20,6 +57,12 @@ const settingsSchema = new mongoose.Schema(
       default: 'FitGym Pro'
     },
 
+    seoTitle: { type: String, trim: true, maxlength: 100, default: '', validate: validText },
+    seoDescription: { type: String, trim: true, maxlength: 300, default: '', validate: validText },
+    websiteUrl: { type: String, trim: true, maxlength: 2048, default: '', validate: validOrigin },
+    socialShareImage: { type: String, trim: true, maxlength: 2048, default: '', validate: validShareImage },
+    whatsappNumber: { type: String, trim: true, default: '', match: /^(?:|\+?[1-9]\d{6,14})$/ },
+    socialMediaLinks: { type: mongoose.Schema.Types.Mixed, default: () => ({}), validate: validSocialLinks },
     tagline: {
       type: String,
       trim: true,
@@ -27,27 +70,64 @@ const settingsSchema = new mongoose.Schema(
       default: 'Build Strength. Stay Fit.'
     },
 
-    // Gym Branding
+    // ========================================
+    // GYM BRANDING
+    // ========================================
 
     logo: {
       type: String,
+      trim: true,
       maxlength: 2048,
       default: ''
     },
 
     heroImage: {
       type: String,
+      trim: true,
       maxlength: 2048,
       default: '/gym.jpg'
     },
 
+    // Splash screen. The custom asset stays saved when the gym logo is selected.
+    splashEnabled: { type: Boolean, default: true },
+    useGymLogo: { type: Boolean, default: true },
+    splashLogo: { type: String, trim: true, maxlength: 2048, default: '' },
+    splashLogoPublicId: { type: String, select: false, default: '' },
+    splashTagline: {
+      type: String,
+      trim: true,
+      maxlength: 100,
+      default: 'Train With Purpose'
+    },
+    splashBackgroundColor: {
+      type: String,
+      trim: true,
+      match: /^#[0-9a-fA-F]{6}$/,
+      default: '#090b0e'
+    },
+    splashLoadingColor: {
+      type: String,
+      trim: true,
+      match: /^#[0-9a-fA-F]{6}$/,
+      default: '#f97316'
+    },
+    splashDuration: {
+      type: Number,
+      min: 1,
+      max: 5,
+      default: 2
+    },
+
     primaryColor: {
       type: String,
+      trim: true,
       match: /^#[0-9a-fA-F]{6}$/,
       default: '#f97316'
     },
 
-    // Hero Section Settings
+    // ========================================
+    // HERO SECTION SETTINGS
+    // ========================================
 
     heroHeading: {
       type: String,
@@ -90,7 +170,42 @@ const settingsSchema = new mongoose.Schema(
       default: 'View Plans'
     },
 
-    // Gallery Section Settings
+    // ========================================
+    // EXERCISE HERO SECTION
+    // ========================================
+
+    exerciseHeroImage: {
+      type: String,
+      trim: true,
+      maxlength: 2048,
+      default: '/gym.jpg'
+    },
+
+    // ========================================
+    // WORKOUT HERO SECTION
+    // ========================================
+
+    workoutHeroImage: {
+      type: String,
+      trim: true,
+      maxlength: 2048,
+      default: '/gym.jpg'
+    },
+
+    // ========================================
+    // DIET PLAN HERO SECTION
+    // ========================================
+
+    dietHeroImage: {
+      type: String,
+      trim: true,
+      maxlength: 2048,
+      default: ''
+    },
+
+    // ========================================
+    // GALLERY SECTION SETTINGS
+    // ========================================
 
     galleryLabel: {
       type: String,
@@ -121,7 +236,197 @@ const settingsSchema = new mongoose.Schema(
       default: 'Discover our equipment and training environment.'
     },
 
-    // Payment Account Settings
+    // ========================================
+    // CHATBOT SETTINGS
+    // ========================================
+
+    chatbotEnabled: {
+      type: Boolean,
+      default: true
+    },
+
+    // Empty name uses dynamic gym name
+
+    chatbotName: {
+      type: String,
+      trim: true,
+      maxlength: 60,
+      default: ''
+    },
+
+    chatbotSubtitle: {
+      type: String,
+      trim: true,
+      maxlength: 60,
+      default: 'Gym Support'
+    },
+
+    // Empty message uses default welcome
+
+    chatbotWelcomeMessage: {
+      type: String,
+      trim: true,
+      maxlength: 1000,
+      default: ''
+    },
+
+    chatbotPlaceholder: {
+      type: String,
+      trim: true,
+      minlength: 1,
+      maxlength: 100,
+      default: 'Ask me anything about the gym...'
+    },
+
+    // Empty color uses gym primary color
+
+    chatbotPrimaryColor: {
+      type: String,
+      trim: true,
+      match: /^(?:|#[0-9a-fA-F]{6})$/,
+      default: ''
+    },
+
+    // ========================================
+    // CHATBOT QUICK QUESTIONS
+    // ========================================
+
+    chatbotShowQuickQuestions: {
+      type: Boolean,
+      default: true
+    },
+
+    chatbotQuickQuestions: {
+
+      type: [
+
+        {
+          type: String,
+          trim: true,
+          minlength: 1,
+          maxlength: 150
+        }
+
+      ],
+
+      default: () => [
+        ...defaultChatbotQuestions
+      ],
+
+      validate: {
+
+        validator(value) {
+
+          if (!Array.isArray(value)) {
+
+            return false
+
+          }
+
+          if (value.length > 15) {
+
+            return false
+
+          }
+
+          const normalizedQuestions =
+            value.map(question =>
+
+              String(question)
+
+                .trim()
+
+                .toLowerCase()
+
+            )
+
+          if (
+            normalizedQuestions.some(
+              question => !question
+            )
+          ) {
+
+            return false
+
+          }
+
+          return (
+
+            new Set(normalizedQuestions).size ===
+
+            normalizedQuestions.length
+
+          )
+
+        },
+
+        message:
+          'Provide up to 15 unique, non-empty chatbot questions'
+
+      }
+
+    },
+
+    // ========================================
+    // CHATBOT CONVERSATION MEMORY
+    // ========================================
+
+    chatbotMemoryEnabled: {
+      type: Boolean,
+      default: true
+    },
+
+    chatbotMemoryDuration: {
+      type: Number,
+      min: 5,
+      max: 30,
+      default: 15,
+
+      validate: {
+
+        validator(value) {
+
+          return Number.isInteger(value)
+
+        },
+
+        message:
+          'Chatbot memory duration must be a whole number'
+
+      }
+    },
+
+    chatbotShowMemoryIndicator: {
+      type: Boolean,
+      default: true
+    },
+
+    // ========================================
+    // CHATBOT APPEARANCE
+    // ========================================
+
+    chatbotPosition: {
+      type: String,
+      enum: [
+        'bottom-right',
+        'bottom-left'
+      ],
+      default: 'bottom-right'
+    },
+
+    chatbotShowOnlineIndicator: {
+      type: Boolean,
+      default: true
+    },
+
+    chatbotShowBranding: {
+      type: Boolean,
+      default: true
+    },
+
+    // ========================================
+    // PRIVATE PAYMENT ACCOUNT SETTINGS
+    // ========================================
 
     jazzCashNumber: {
       type: String,
@@ -166,21 +471,64 @@ const settingsSchema = new mongoose.Schema(
       select: false
     },
 
-    // Contact Information
+    // ========================================
+    // CONTACT INFORMATION
+    // ========================================
 
     email: {
       type: String,
       trim: true,
       lowercase: true,
       maxlength: 254,
-      default: ''
+      default: '',
+
+      validate: {
+
+        validator(value) {
+
+          return (
+
+            value === '' ||
+
+            /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
+
+          )
+
+        },
+
+        message: 'Invalid gym email address'
+
+      }
     },
 
     phone: {
       type: String,
       trim: true,
       maxlength: 30,
-      default: ''
+      default: '',
+
+      validate: {
+
+        validator(value) {
+
+          if (value === '') {
+
+            return true
+
+          }
+
+          const normalizedPhone =
+            value.replace(/[\s()-]/g, '')
+
+          return /^\+?\d{7,15}$/.test(
+            normalizedPhone
+          )
+
+        },
+
+        message: 'Invalid gym phone number'
+
+      }
     },
 
     address: {
@@ -190,16 +538,20 @@ const settingsSchema = new mongoose.Schema(
       default: 'Sheikhupura, Punjab, Pakistan'
     },
 
-    // Gym Working Hours
+    // ========================================
+    // GYM WORKING HOURS
+    // ========================================
 
     openingTime: {
       type: String,
+      trim: true,
       match: /^([01]\d|2[0-3]):[0-5]\d$/,
       default: '06:00'
     },
 
     closingTime: {
       type: String,
+      trim: true,
       match: /^([01]\d|2[0-3]):[0-5]\d$/,
       default: '23:00'
     },
@@ -210,15 +562,28 @@ const settingsSchema = new mongoose.Schema(
       maxlength: 100,
       default: 'Monday - Saturday'
     }
+
   },
+
   {
-    timestamps: true
+    timestamps: true,
+    toJSON: { transform: hideSplashId },
+    toObject: { transform: hideSplashId }
   }
+
 )
 
-const Settings = mongoose.model(
-  'Settings',
-  settingsSchema
-)
+// ========================================
+// CREATE SETTINGS MODEL
+// ========================================
+
+const Settings =
+
+  mongoose.models.Settings ||
+
+  mongoose.model(
+    'Settings',
+    settingsSchema
+  )
 
 export default Settings

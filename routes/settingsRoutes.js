@@ -1,9 +1,11 @@
 import express from 'express'
+import { getMarketing, updateMarketing } from '../controllers/marketingController.js'
 
 import {
   getSettings,
   updateSettings,
   resetSettings,
+  resetSplashSettings,
   getPaymentSettings,
   updatePaymentSettings
 } from '../controllers/settingsController.js'
@@ -13,7 +15,8 @@ import {
 } from '../middleware/authMiddleware.js'
 
 import {
-  authorize
+  authorize,
+  requireMembership
 } from '../middleware/roleMiddleware.js'
 
 import {
@@ -21,6 +24,29 @@ import {
 } from '../middleware/uploadMiddleware.js'
 
 const router = express.Router()
+
+router.get('/marketing', getMarketing)
+router.put('/marketing', protect, authorize('admin'), updateMarketing)
+
+
+// Payment Account Access Middleware
+
+function requirePaymentAccountAccess(req, res, next) {
+
+  // Allow Admin Access
+
+  if (req.user?.role === 'admin') {
+
+    return next()
+
+  }
+
+
+  // Require Gym Membership For Members
+
+  return requireMembership(req, res, next)
+
+}
 
 
 // Public Gym Settings
@@ -37,6 +63,7 @@ router.get(
   '/payment',
   protect,
   authorize('admin', 'member'),
+  requirePaymentAccountAccess,
   getPaymentSettings
 )
 
@@ -61,6 +88,13 @@ router.put(
   updateSettings
 )
 
+
+router.post(
+  '/splash/reset',
+  protect,
+  authorize('admin'),
+  resetSplashSettings
+)
 
 // Reset Gym Settings - Admin
 

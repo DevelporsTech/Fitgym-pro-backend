@@ -1,7 +1,12 @@
-
 import mongoose from 'mongoose'
 
+// ========================================
+// GALLERY SCHEMA
+// ========================================
+
 const gallerySchema = new mongoose.Schema({
+
+  // Image Title
 
   title: {
     type: String,
@@ -11,6 +16,8 @@ const gallerySchema = new mongoose.Schema({
     maxlength: 100
   },
 
+  // Image Description
+
   description: {
     type: String,
     trim: true,
@@ -18,12 +25,16 @@ const gallerySchema = new mongoose.Schema({
     default: ''
   },
 
+  // Image URL
+
   image: {
     type: String,
     required: [true, 'Gallery image is required'],
     trim: true,
     maxlength: 2048
   },
+
+  // Cloudinary Public ID
 
   publicId: {
     type: String,
@@ -33,12 +44,16 @@ const gallerySchema = new mongoose.Schema({
     select: false
   },
 
+  // Image Accessibility Text
+
   altText: {
     type: String,
     trim: true,
     maxlength: 150,
     default: ''
   },
+
+  // Image Display Order
 
   displayOrder: {
     type: Number,
@@ -51,6 +66,8 @@ const gallerySchema = new mongoose.Schema({
     }
   },
 
+  // Image Visibility Status
+
   status: {
     type: String,
     enum: ['Published', 'Hidden'],
@@ -58,18 +75,49 @@ const gallerySchema = new mongoose.Schema({
   }
 
 }, {
-  timestamps: true
+
+  timestamps: true,
+
+  optimisticConcurrency: true,
+
+  // Prevent Internal Public ID Exposure
+
+  toJSON: {
+
+    transform(doc, ret) {
+
+      delete ret.publicId
+
+      return ret
+
+    }
+
+  }
+
 })
+
+// ========================================
+// DATABASE INDEXES
+// ========================================
 
 gallerySchema.index({
+
   status: 1,
+
   displayOrder: 1,
+
   createdAt: 1
+
 })
 
-const Gallery = mongoose.model(
-  'Gallery',
-  gallerySchema
-)
+// ========================================
+// CREATE GALLERY MODEL
+// ========================================
+
+gallerySchema.index({ status: 1, displayOrder: 1, createdAt: 1, _id: 1 })
+
+const Gallery =
+  mongoose.models.Gallery ||
+  mongoose.model('Gallery', gallerySchema)
 
 export default Gallery

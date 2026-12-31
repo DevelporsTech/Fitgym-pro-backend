@@ -1,41 +1,67 @@
-
 import 'dotenv/config'
 import { v2 as cloudinary } from 'cloudinary'
 
-// Required Cloudinary Environment Variables
+// ========================================
+// CLOUDINARY ENVIRONMENT VARIABLES
+// ========================================
 
-const requiredVariables = [
-  'CLOUDINARY_CLOUD_NAME',
-  'CLOUDINARY_API_KEY',
-  'CLOUDINARY_API_SECRET'
-]
+const cloudName =
+  process.env.CLOUDINARY_CLOUD_NAME?.trim()
 
-// Validate Configuration
+const apiKey =
+  process.env.CLOUDINARY_API_KEY?.trim()
 
-const missingVariables = requiredVariables.filter(
-  variable => !process.env[variable]?.trim()
+const apiSecret =
+  process.env.CLOUDINARY_API_SECRET?.trim()
+
+// ========================================
+// VALIDATE CONFIGURATION
+// ========================================
+
+const requiredVariables = {
+
+  CLOUDINARY_CLOUD_NAME: cloudName,
+
+  CLOUDINARY_API_KEY: apiKey,
+
+  CLOUDINARY_API_SECRET: apiSecret
+
+}
+
+const missingVariables = Object.entries(
+  requiredVariables
 )
+  .filter(([, value]) => !value)
+  .map(([key]) => key)
 
 if (missingVariables.length > 0) {
 
   throw new Error(
+
     `Missing Cloudinary configuration: ${missingVariables.join(', ')}`
+
   )
 
 }
 
-// Configure Cloudinary
+// ========================================
+// CONFIGURE CLOUDINARY
+// ========================================
 
 cloudinary.config({
 
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  cloud_name: cloudName,
 
-  api_key: process.env.CLOUDINARY_API_KEY,
+  api_key: apiKey,
 
-  api_secret: process.env.CLOUDINARY_API_SECRET,
+  api_secret: apiSecret,
 
   secure: true
 
 })
+
+// ========================================
+// EXPORT CLOUDINARY INSTANCE
+// ========================================
 
 export default cloudinary

@@ -1,0 +1,321 @@
+import sendEmail from './sendEmail.js'
+
+
+// Escape HTML Content
+
+function escapeHtml(value) {
+
+  const characters = {
+
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+
+  }
+
+  return String(value ?? '').replace(
+
+    /[&<>"']/g,
+
+    character => characters[character]
+
+  )
+
+}
+
+
+// Create Secure Approval Link
+
+function createApprovalLink(token) {
+
+  const frontendUrl =
+    process.env.GUARDIAN_APPROVAL_URL
+
+  if (!frontendUrl) {
+
+    throw new Error(
+      'GUARDIAN_APPROVAL_URL is required'
+    )
+
+  }
+
+  if (
+    typeof token !== 'string' ||
+    !/^[a-f0-9]{64}$/.test(token)
+  ) {
+
+    throw new Error('Invalid approval token')
+
+  }
+
+  const url = new URL(frontendUrl)
+
+  const localDevelopment =
+
+    process.env.NODE_ENV !== 'production' &&
+
+    ['localhost', '127.0.0.1'].includes(
+      url.hostname
+    )
+
+  if (
+    url.protocol !== 'https:' &&
+    !(
+      localDevelopment &&
+      url.protocol === 'http:'
+    )
+  ) {
+
+    throw new Error(
+      'HTTPS is required for guardian approval'
+    )
+
+  }
+
+  url.hash = new URLSearchParams({
+
+    action: 'guardian-approval',
+
+    token
+
+  }).toString()
+
+  return url.toString()
+
+}
+
+
+// Send Guardian Approval Email
+
+async function sendGuardianApprovalEmail({
+
+  guardianName,
+
+  guardianEmail,
+
+  gymName = 'FitGym Pro',
+
+  token
+
+}) {
+
+  // Validate Guardian Email
+
+  if (
+    typeof guardianEmail !== 'string' ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(
+      guardianEmail
+    )
+  ) {
+
+    throw new Error('Invalid guardian email')
+
+  }
+
+
+  // Generate Approval Link
+
+  const approvalLink =
+    createApprovalLink(token)
+
+
+  // Escape Email Content
+
+  const safeGymName =
+    escapeHtml(gymName)
+
+  const safeGuardianName =
+    escapeHtml(guardianName)
+
+  const safeApprovalLink =
+    escapeHtml(approvalLink)
+
+
+  // Email Template
+
+  const html = `
+
+    <div style="
+      background:#090b0e;
+      padding:40px 20px;
+      font-family:Arial,sans-serif;
+      color:#ffffff;
+    ">
+
+      <div style="
+        max-width:520px;
+        margin:auto;
+        background:#111418;
+        border:1px solid #333333;
+        border-radius:16px;
+        padding:30px;
+      ">
+
+        <h1 style="
+          color:#f97316;
+          text-align:center;
+          margin-bottom:10px;
+        ">
+
+          ${safeGymName}
+
+        </h1>
+
+
+        <h2 style="
+          text-align:center;
+          color:#ffffff;
+        ">
+
+          Membership Approval Request
+
+        </h2>
+
+
+        <p style="color:#cccccc;">
+
+          Dear ${safeGuardianName},
+
+        </p>
+
+
+        <p style="
+          color:#aaaaaa;
+          line-height:1.8;
+        ">
+
+          A gym membership request has listed you
+          as the parent or legal guardian.
+
+          Please review the request and confirm
+          whether you approve or decline enrollment.
+
+        </p>
+
+
+        <div style="
+          background:#090b0e;
+          border:1px solid #333333;
+          border-radius:12px;
+          padding:20px;
+          margin:25px 0;
+        ">
+
+          <h3 style="color:#f97316;">
+
+            Guardian Permission
+
+          </h3>
+
+          <p style="
+            color:#aaaaaa;
+            line-height:1.7;
+            margin-bottom:0;
+          ">
+
+            Open the secure link below to review
+            the membership request.
+
+            Your response will be recorded after
+            the required identity checks.
+
+          </p>
+
+        </div>
+
+
+        <div style="
+          text-align:center;
+          margin:30px 0;
+        ">
+
+          <a
+            href="${safeApprovalLink}"
+            style="
+              display:inline-block;
+              background:#f97316;
+              color:#ffffff;
+              text-decoration:none;
+              padding:15px 28px;
+              border-radius:10px;
+              font-weight:bold;
+            "
+          >
+
+            Review Membership Request
+
+          </a>
+
+        </div>
+
+
+        <p style="
+          color:#aaaaaa;
+          font-size:13px;
+          line-height:1.7;
+        ">
+
+          This is a private, time-limited link.
+
+          Do not share this link with anyone.
+
+          Opening the link alone does not approve
+          the membership.
+
+          No payment is requested through this email.
+
+        </p>
+
+
+        <p style="
+          color:#aaaaaa;
+          font-size:13px;
+        ">
+
+          If you do not recognize this request,
+          please ignore this email or contact the gym.
+
+        </p>
+
+
+        <hr style="
+          border:none;
+          border-top:1px solid #333333;
+          margin:25px 0;
+        ">
+
+
+        <p style="
+          color:#777777;
+          text-align:center;
+          font-size:12px;
+        ">
+
+          Powered by FitGym Pro
+
+        </p>
+
+      </div>
+
+    </div>
+
+  `
+
+
+  // Send Email
+
+  return await sendEmail(
+
+    guardianEmail.trim().toLowerCase(),
+
+    'FitGym Pro - Guardian Approval Request',
+
+    html
+
+  )
+
+}
+
+export default sendGuardianApprovalEmail

@@ -1,44 +1,224 @@
-
 import express from 'express'
 
+// ========================================
+// MEMBER CONTROLLERS
+// ========================================
+
 import {
+
   getMembers,
+
   getMember,
+
   addMember,
+
   updateMember,
-  deleteMember
+
+  deleteMember,
+
+  getMyMembership,
+
+  requestMembership,
+
+  dismissMembershipPrompt,
+
+  verifyMembershipEligibility
+
 } from '../controllers/memberController.js'
 
-import { protect } from '../middleware/authMiddleware.js'
+// ========================================
+// TRAINER MEMBER CONTROLLER
+// ========================================
 
-import { authorize } from '../middleware/roleMiddleware.js'
+import {
+
+  getMyTrainer
+
+} from '../controllers/trainerMemberController.js'
+
+// ========================================
+// AUTHENTICATION AND AUTHORIZATION
+// ========================================
+
+import {
+
+  protect,
+
+  authorize
+
+} from '../middleware/authMiddleware.js'
+
+// ========================================
+// CREATE ROUTER
+// ========================================
 
 const router = express.Router()
 
-// Protect All Member Management Routes
+// ========================================
+// PROTECT ALL ROUTES
+// ========================================
 
 router.use(protect)
 
+// ========================================
+// MEMBER MEMBERSHIP ROUTES
+// ========================================
+
+// Get Current User Membership
+// GET /api/members/me/membership
+
+router.get(
+
+  '/me/membership',
+
+  authorize('member'),
+
+  getMyMembership
+
+)
+
+// ========================================
+// GET MEMBER'S ASSIGNED TRAINER
+// ========================================
+
+// GET /api/members/me/trainer
+
+router.get(
+
+  '/me/trainer',
+
+  authorize('member'),
+
+  getMyTrainer
+
+)
+
+// ========================================
+// REQUEST GYM MEMBERSHIP
+// ========================================
+
+// POST /api/members/join
+
+router.post(
+
+  '/join',
+
+  authorize('member'),
+
+  requestMembership
+
+)
+
+// ========================================
+// DISMISS MEMBERSHIP POPUP
+// ========================================
+
+// PATCH /api/members/dismiss-prompt
+
+router.patch(
+
+  '/dismiss-prompt',
+
+  authorize('member'),
+
+  dismissMembershipPrompt
+
+)
+
+// ========================================
+// ADMIN MEMBER MANAGEMENT ROUTES
+// ========================================
+
+// Protect Remaining Admin Routes
+
 router.use(authorize('admin'))
 
-// Get All Members
+// ========================================
+// GET ALL MEMBERS
+// ========================================
 
-router.get('/', getMembers)
+// GET /api/members
 
-// Get Single Member
+router.get(
 
-router.get('/:id', getMember)
+  '/',
 
-// Add Member
+  getMembers
 
-router.post('/', addMember)
+)
 
-// Update Member
+// ========================================
+// VERIFY MEMBERSHIP ELIGIBILITY
+// ========================================
 
-router.put('/:id', updateMember)
+// PATCH /api/members/:id/eligibility
 
-// Delete Member
+router.patch(
 
-router.delete('/:id', deleteMember)
+  '/:id/eligibility',
+
+  verifyMembershipEligibility
+
+)
+
+// ========================================
+// ADD MEMBER
+// ========================================
+
+// POST /api/members
+
+router.post(
+
+  '/',
+
+  addMember
+
+)
+
+// ========================================
+// UPDATE MEMBER
+// ========================================
+
+// PUT /api/members/:id
+
+router.put(
+
+  '/:id',
+
+  updateMember
+
+)
+
+// ========================================
+// DELETE MEMBER
+// ========================================
+
+// DELETE /api/members/:id
+
+router.delete(
+
+  '/:id',
+
+  deleteMember
+
+)
+
+// ========================================
+// GET SINGLE MEMBER
+// ========================================
+
+// GET /api/members/:id
+
+router.get(
+
+  '/:id',
+
+  getMember
+
+)
+
+// ========================================
+// EXPORT ROUTER
+// ========================================
 
 export default router

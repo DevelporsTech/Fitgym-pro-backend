@@ -1,8 +1,15 @@
-
 import mongoose from 'mongoose'
 
+// ========================================
+// COMPLAINT SCHEMA
+// ========================================
+
 const complaintSchema = new mongoose.Schema(
+
   {
+
+    // Member Information
+
     memberId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'Member',
@@ -11,8 +18,12 @@ const complaintSchema = new mongoose.Schema(
 
     memberName: {
       type: String,
-      required: true
+      required: true,
+      trim: true,
+      maxlength: 100
     },
+
+    // Complaint Subject
 
     subject: {
       type: String,
@@ -22,6 +33,8 @@ const complaintSchema = new mongoose.Schema(
       maxlength: 100
     },
 
+    // Complaint Description
+
     description: {
       type: String,
       required: true,
@@ -30,8 +43,11 @@ const complaintSchema = new mongoose.Schema(
       maxlength: 2000
     },
 
+    // Complaint Category
+
     category: {
       type: String,
+
       enum: [
         'Equipment',
         'Cleanliness',
@@ -41,8 +57,11 @@ const complaintSchema = new mongoose.Schema(
         'Staff',
         'Other'
       ],
+
       required: true
     },
+
+    // Complaint Priority
 
     priority: {
       type: String,
@@ -50,16 +69,22 @@ const complaintSchema = new mongoose.Schema(
       default: 'Medium'
     },
 
+    // Complaint Status
+
     status: {
       type: String,
+
       enum: [
         'Pending',
         'In Progress',
         'Resolved',
         'Rejected'
       ],
+
       default: 'Pending'
     },
+
+    // Administrator Response
 
     response: {
       type: String,
@@ -68,40 +93,64 @@ const complaintSchema = new mongoose.Schema(
       default: ''
     },
 
+    // Administrator Reference
+
     respondedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       default: null
     },
 
+    // Response Date
+
     respondedAt: {
       type: Date,
       default: null
     },
 
+    // Complaint Date
+
     date: {
       type: Date,
       default: Date.now
     }
+
   },
+
   {
     timestamps: true
   }
+
 )
 
+// ========================================
+// DATABASE INDEXES
+// ========================================
+
+// Member Complaint History
+
 complaintSchema.index({
+
   memberId: 1,
   createdAt: -1
+
 })
+
+// Admin Complaint Filtering
 
 complaintSchema.index({
+
   status: 1,
   createdAt: -1
+
 })
 
-const Complaint = mongoose.model(
-  'Complaint',
-  complaintSchema
-)
+// ========================================
+// CREATE COMPLAINT MODEL
+// ========================================
+
+const Complaint =
+  mongoose.models.Complaint ||
+  mongoose.model('Complaint', complaintSchema)
 
 export default Complaint

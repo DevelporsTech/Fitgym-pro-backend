@@ -1,16 +1,39 @@
-
 import 'dotenv/config'
 import mongoose from 'mongoose'
 
-// Shared Connection Promise
+// ========================================
+// MONGOOSE CONFIGURATION
+// ========================================
+
+mongoose.set('bufferCommands', true)
+
+mongoose.set('bufferTimeoutMS', 20000)
+
+// ========================================
+// SHARED CONNECTION PROMISE
+// ========================================
 
 let connectionPromise = null
+
+// ========================================
+// ENVIRONMENT CONFIGURATION
+// ========================================
+
+const isProduction =
+  process.env.NODE_ENV === 'production' || process.env.VERCEL === '1'
+
+// ========================================
+// DATABASE CONNECTION
+// ========================================
 
 async function connectDB() {
 
   // Reuse Existing Connection
 
-  if (mongoose.connection.readyState === 1) {
+  if (
+    mongoose.connection.readyState === 1 &&
+    mongoose.connection.db
+  ) {
 
     return mongoose
 
@@ -24,6 +47,8 @@ async function connectDB() {
 
   }
 
+  // Validate MongoDB URI
+
   const mongoURI = process.env.MONGO_URI?.trim()
 
   if (!mongoURI) {
@@ -32,36 +57,110 @@ async function connectDB() {
 
   }
 
+  // Validate MongoDB URI Format
+
+  if (
+    !mongoURI.startsWith('mongodb://') &&
+    !mongoURI.startsWith('mongodb+srv://')
+  ) {
+
+    throw new Error('Invalid MONGO_URI format')
+
+  }
+
   try {
 
-    // Create Database Connection
+    connectionPromise = (async () => {
 
-    connectionPromise = mongoose.connect(mongoURI, {
+      // Connect MongoDB
 
-      serverSelectionTimeoutMS: 15000,
+      const connection = await mongoose.connect(
+        mongoURI,
+        {
 
-      connectTimeoutMS: 10000,
+          serverSelectionTimeoutMS: 15000,
 
-      maxPoolSize: 10,
+          connectTimeoutMS: 10000,
 
-      minPoolSize: 0,
+          maxPoolSize: 10,
 
-      maxIdleTimeMS: 60000
+          minPoolSize: 0,
 
-    })
+          maxIdleTimeMS: 60000,
 
-    const connection = await connectionPromise
+          autoIndex: !isProduction,
 
-    console.log('MongoDB Connected Successfully')
+          autoCreate: !isProduction
 
-    return connection
+        }
+      )
+
+      // Verify Connection State
+
+      if (mongoose.connection.readyState !== 1) {
+
+        throw new Error(
+          'MongoDB connection is not ready'
+        )
+
+      }
+
+      // Verify Database Instance
+
+      if (!mongoose.connection.db) {
+
+        throw new Error(
+          'MongoDB database instance is unavailable'
+        )
+
+      }
+
+      // Verify Database Communication
+
+      await mongoose.connection.db
+        .admin()
+        .ping()
+
+      console.log(
+        'MongoDB Connected Successfully'
+      )
+
+      console.log(
+        `Database: ${mongoose.connection.name}`
+      )
+
+      console.log(
+        'MongoDB Connection Verified'
+      )
+
+      return connection
+
+    })()
+
+    return await connectionPromise
 
   } catch (error) {
 
-    console.error(
-      'MongoDB Connection Failed:',
-      error.name
-    )
+    if (isProduction) {
+
+      console.error(
+
+        'MongoDB Connection Failed:',
+
+        error.name,
+
+        error.code || ''
+
+      )
+
+    } else {
+
+      console.error(
+        'MongoDB Connection Failed:',
+        error
+      )
+
+    }
 
     throw error
 
@@ -72,5 +171,43 @@ async function connectDB() {
   }
 
 }
+
+// ========================================
+// DATABASE CONNECTION EVENTS
+// ========================================
+
+mongoose.connection.on('disconnected', () => {
+
+  console.warn(
+    'MongoDB Disconnected'
+  )
+
+})
+
+mongoose.connection.on('reconnected', () => {
+
+  console.log(
+    'MongoDB Reconnected Successfully'
+  )
+
+})
+
+mongoose.connection.on('error', error => {
+
+  console.error(
+
+    'MongoDB Connection Error:',
+
+    error.name,
+
+    error.code || ''
+
+  )
+
+})
+
+// ========================================
+// EXPORT DATABASE CONNECTION
+// ========================================
 
 export default connectDB

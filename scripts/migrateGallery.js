@@ -80,6 +80,15 @@ async function migrateGallery() {
 
     console.log('Connecting to MongoDB...')
 
+    if (!process.argv.includes('--apply') || process.argv.includes('--dry-run')) {
+      await mongoose.connect(process.env.MONGO_URI, { autoCreate: false, autoIndex: false })
+      const count = await Gallery.countDocuments({})
+      console.log('Dry run. Existing gallery images', count, 'Seed candidates', originalImages.length)
+      return
+    }
+    if (process.env.MIGRATION_BACKUP_CONFIRMED !== 'true') {
+      throw new Error('Confirm a verified backup before applying')
+    }
     await connectDB()
 
     await Gallery.init()
