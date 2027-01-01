@@ -1,3 +1,5 @@
+import { evaluateActivation, openApplication, allowPayment } from '../services/membershipActivation.js'
+import { recordEvent, deliverMembershipMail } from '../services/membershipEvents.js'
 import mongoose from 'mongoose'
 import cloudinary from '../config/cloudinary.js'
 
@@ -495,7 +497,7 @@ export async function createPayment(req, res) {
 
     ).select(
 
-      '_id ageCategory guardianApprovalStatus eligibilityVerifiedAt eligibilityVerifiedBy guardianApprovedAt guardianApprovedBy'
+      '_id plan ageCategory guardianApprovalStatus eligibilityVerifiedAt eligibilityVerifiedBy guardianApprovedAt guardianApprovedBy status +application'
 
     )
 
@@ -522,6 +524,7 @@ export async function createPayment(req, res) {
 
     // Validate Active Plan
 
+    allowPayment(candidate, planId)
     const activePlan = await Plan.exists({
 
       _id: planId,
@@ -575,11 +578,7 @@ export async function createPayment(req, res) {
 
         async session => {
 
-          const member = await Member.findOne(
-
-            memberFilter
-
-          ).session(session)
+          const member = await Member.findOne(memberFilter).select('+application').session(session)
 
           if (!member) {
 
@@ -604,6 +603,7 @@ export async function createPayment(req, res) {
 
           // Get Active Membership Plan
 
+          allowPayment(member, planId)
           const plan = await Plan.findOne({
 
             _id: planId,
@@ -719,6 +719,16 @@ export async function createPayment(req, res) {
 
             )
 
+          const request = openApplication(member)
+          if (request) {
+            request.paymentId = newPayment._id
+            request.paymentStatus = 'Pending'
+            request.paymentReason = ''
+            await member.save({ session })
+            await recordEvent(member, 'payment-submitted', session, {
+              key: newPayment._id, actorId: req.user._id, adminText: 'Payment submitted for independent verification.'
+            })
+          }
           return newPayment
 
         }
@@ -726,6 +736,7 @@ export async function createPayment(req, res) {
       )
 
     committed = true
+    await deliverMembershipMail(payment.memberId)
 
     return res.status(201).json({
 
@@ -1108,6 +1119,9 @@ export async function approvePayment(req, res) {
 
     // Require Actual Payment Verification
 
+    if (Object.keys(req.body || {}).some(key => !['paymentReceivedConfirmed', 'guardianManagedPaymentConfirmed'].includes(key))) {
+      throw createError('Invalid approval fields', 400)
+    }
     if (req.body?.paymentReceivedConfirmed !== true) {
 
       throw createError(
@@ -1171,11 +1185,7 @@ export async function approvePayment(req, res) {
 
           // Get Membership Record
 
-          const member = await Member.findById(
-
-            payment.memberId
-
-          ).session(session)
+          const member = await Member.findById(payment.memberId).select('+application').session(session)
 
           if (!member) {
 
@@ -1220,6 +1230,30 @@ export async function approvePayment(req, res) {
           // CALCULATE MEMBERSHIP EXPIRY
           // ========================================
 
+          const application = openApplication(member)
+          if (application) {
+            allowPayment(member, payment.planId)
+            if (String(application.paymentId) !== String(payment._id) ||
+                application.paymentStatus !== 'Pending' || plan.status !== 'Active' ||
+                plan.duration !== payment.duration || plan.price !== payment.amount) {
+              throw createError('Application or payment terms changed. Review the payment again.', 409)
+            }
+            payment.status = 'Paid'
+            payment.approvedAt = new Date()
+            payment.approvedBy = req.user._id
+            await payment.save({ session })
+            application.paymentStatus = 'Paid'
+            await member.save({ session })
+            await recordEvent(member, 'payment-approved', session, {
+              key: payment._id, actorId: req.user._id, memberText: 'Your payment was independently verified.'
+            })
+            const activated = await evaluateActivation(member, session, req.user._id)
+            if (activated) payment.membershipExpiry = member.expiry
+            return { payment, member, activated }
+          }
+
+          // Historical records and subsequent renewals keep the existing explicit
+          // administrator payment approval and unused-day carryover behavior.
           const currentExpiry =
 
             member.status === 'Pending'
@@ -1270,13 +1304,11 @@ export async function approvePayment(req, res) {
 
           })
 
-          return {
-
-            payment,
-
-            member
-
-          }
+          await recordEvent(member, 'payment-renewed', session, {
+            actorId: req.user._id, key: payment._id,
+            memberText: 'Payment approved. Your membership is active.'
+          })
+          return { payment, member, activated: true }
 
         }
 
@@ -1284,13 +1316,12 @@ export async function approvePayment(req, res) {
 
     // Return Success Response
 
+    await deliverMembershipMail(result.member._id)
     return res.status(200).json({
-
       success: true,
-
-      message:
-
-        'Payment approved and membership activated',
+      activated: result.activated,
+      message: result.activated ? 'Payment approved and membership activated'
+        : 'Payment verified. Membership approval is still required.',
 
       payment: serializePayment(result.payment),
 
@@ -1351,38 +1382,27 @@ export async function rejectPayment(req, res) {
 
     // Reject Pending Payment
 
-    const payment =
-      await Payment.findOneAndUpdate(
-
-        {
-
-          _id: id,
-
-          status: 'Pending'
-
-        },
-
-        {
-
-          $set: {
-
-            status: 'Rejected',
-
-            rejectionReason: reason.trim()
-
-          }
-
-        },
-
-        {
-
-          returnDocument: 'after',
-
-          runValidators: true
-
-        }
-
+    const payment = await mongoose.connection.transaction(async session => {
+      const rejected = await Payment.findOneAndUpdate(
+        { _id: id, status: 'Pending' },
+        { $set: { status: 'Rejected', rejectionReason: reason.trim() } },
+        { returnDocument: 'after', runValidators: true, session }
       ).select('+paymentProof')
+      if (!rejected) return null
+      const member = await Member.findById(rejected.memberId).select('+application').session(session)
+      if (member) {
+        const app = openApplication(member)
+        if (app && String(app.paymentId) === id) {
+          app.paymentStatus = 'Rejected'
+          app.paymentReason = reason.trim()
+          await member.save({ session })
+        }
+        await recordEvent(member, 'payment-rejected', session, {
+          actorId: req.user._id, key: id, reason: reason.trim(), memberText: 'Your payment was rejected. Check your payment history.'
+        })
+      }
+      return rejected
+    })
 
     if (!payment) {
 

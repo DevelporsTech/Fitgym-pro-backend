@@ -132,7 +132,7 @@ POST /api/payments | AM | memberId, planId, method, transactionReference, guardi
 GET /api/payments/:id/proof | AM | - | - | binary-image
 GET /api/payments/:id/receipt | AM | - | - | receipt
 GET /api/payments/:id | AM | - | - | payment
-PATCH /api/payments/:id/approve | A | paymentReceivedConfirmed, guardianManagedPaymentConfirmed | - | payment
+PATCH /api/payments/:id/approve | A | paymentReceivedConfirmed, guardianManagedPaymentConfirmed | - | payment, activated
 PATCH /api/payments/:id/reject | A | reason | - | payment
 GET /api/attendance/me | M | - | P, date, month, status | attendance, totalRecords, totalVisits
 GET /api/attendance/me/report | M | - | month | member, month, summary, attendance
@@ -177,6 +177,13 @@ GET /api/gallery/:id | A | - | - | gallery
 POST /api/gallery | A | title, description, altText, displayOrder, status, image | - | gallery
 PUT /api/gallery/:id | A | title, description, altText, displayOrder, status, image | - | gallery
 DELETE /api/gallery/:id | A | - | - | cleanupPending
+GET /api/settings/membership-approval | A | - | - | settings
+PUT /api/settings/membership-approval | A | mode, requestNotifications, adminEmails, pendingReminders, reminderHours, activationEmails, expiryReminders | - | settings
+GET /api/membership-requests | A | - | page, limit, search, status, from, to | items, summary, page, pages, total, reminderHours
+GET /api/membership-requests/count | A | - | - | count
+GET /api/membership-requests/:id | A | - | - | request
+PATCH /api/membership-requests/:id | A | action, reason | - | decision, activated
+GET /api/membership-requests/reminders | Scheduler | Bearer CRON_SECRET | - | processed, delivered
 GET /api/settings | Public | - | view (full, seo, sitemap) | settings or urls
 GET /api/settings/marketing | Public | - | - | settings
 PUT /api/settings/marketing | A | Software marketing fields | - | settings

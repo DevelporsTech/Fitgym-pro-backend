@@ -1,3 +1,5 @@
+import { evaluateActivation, canReview, openApplication, needsGuardian, conflict } from '../services/membershipActivation.js'
+import { recordEvent, deliverMembershipMail, auditKey } from '../services/membershipEvents.js'
 import { membershipStatusOf, membershipStatusFilter } from '../services/membershipService.js'
 import Assignment from '../models/Assignment.js'
 import GuardianApproval from '../models/GuardianApproval.js'
@@ -761,6 +763,10 @@ export async function requestMembership(req, res) {
       })
     }
 
+    if (Object.keys(req.body || {}).some(key => !['age', 'phone', 'plan'].includes(key))) {
+      return res.status(400).json({ success: false, message: 'Invalid membership request fields' })
+    }
+
     const {
       phone,
       plan,
@@ -838,7 +844,7 @@ export async function requestMembership(req, res) {
 
             _id: userId,
 
-            role: 'member',
+            role: 'member', isActive: true, mustChangePassword: { $ne: true },
 
             isVerified: true
 
@@ -923,7 +929,9 @@ export async function requestMembership(req, res) {
 
                 plan: selectedPlan._id,
 
-                joining: now,
+                application: { submittedAt: now },
+
+              joining: now,
 
                 expiry: now,
 
@@ -985,12 +993,18 @@ export async function requestMembership(req, res) {
 
           )
 
+          await recordEvent(newMember, 'submitted', session, {
+            actorId: userId, memberText: 'Your membership request was received.',
+            adminText: 'A new membership request is awaiting eligibility verification.'
+          })
+          await evaluateActivation(newMember, session, userId)
           return newMember
 
         }
 
       )
 
+    await deliverMembershipMail(member._id)
     return res.status(201).json({
 
       success: true,
@@ -1176,10 +1190,12 @@ export async function verifyMembershipEligibility(req, res) {
       })
     }
 
+    const allowed = ['ageCategory', 'guardianApprovalStatus', 'eligibilityConfirmed', 'guardianConsentConfirmed']
+    if (Object.keys(req.body || {}).some(key => !allowed.includes(key))) {
+      return res.status(400).json({ success: false, message: 'Invalid verification fields' })
+    }
     const {
-
       ageCategory,
-
       guardianApprovalStatus,
 
       eligibilityConfirmed,
@@ -1274,29 +1290,38 @@ export async function verifyMembershipEligibility(req, res) {
 
     // Update Membership Verification
 
-    const member = await Member.findByIdAndUpdate(
-
-      id,
-
-      {
-        $set: updates
-      },
-
-      {
-
-        returnDocument: 'after',
-
-        runValidators: true
-
+    const member = await mongoose.connection.transaction(async session => {
+      const found = await Member.findById(id).select('+application').session(session)
+      if (!found) return null
+      const app = openApplication(found)
+      if (app) {
+        canReview(found)
+        if (ageCategory === 'Adult' && (needsGuardian(found) ||
+            await GuardianApproval.exists({ memberId: found._id }).session(session))) {
+          throw conflict('A guardian review cannot be bypassed')
+        }
+        if (ageCategory === 'Minor' && guardianApprovalStatus === 'Approved') {
+          throw conflict('Use the guardian approval finalization workflow')
+        }
+        if (app.paymentStatus === 'Paid' && ageCategory !== found.ageCategory) {
+          throw conflict('Review the verified payment before changing eligibility')
+        }
       }
-
-    ).populate(
-
-      'plan',
-
-      'name price duration status'
-
-    )
+      Object.assign(found, updates)
+      await found.save({ session })
+      if (app) {
+        await recordEvent(found, 'eligibility-review', session, {
+          key: auditKey(), actorId: admin._id, reason: ageCategory + ' / ' + updates.guardianApprovalStatus
+        })
+        if (checkMembershipEligibility(found)) {
+          await recordEvent(found, 'eligible', session, {
+            actorId: admin._id, memberText: 'Your membership eligibility has been verified.'
+          })
+        }
+        await evaluateActivation(found, session, admin._id)
+      }
+      return found
+    })
 
     if (!member) {
       return res.status(404).json({
@@ -1308,6 +1333,8 @@ export async function verifyMembershipEligibility(req, res) {
     // Determine Verified Membership Eligibility
     // Use Centralized Eligibility Utility
 
+    await deliverMembershipMail(id)
+    await member.populate('plan', 'name price duration status')
     const membershipEligible =
       checkMembershipEligibility(member)
 
@@ -1324,6 +1351,7 @@ export async function verifyMembershipEligibility(req, res) {
     })
 
   } catch (error) {
+    if (error.status === 409) return res.status(409).json({ success: false, message: error.message })
 
     console.error(
       'Membership Eligibility Error:',

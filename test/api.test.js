@@ -1231,3 +1231,144 @@ test('public Cloudinary variants only transform versioned images from the config
     assert.equal(url, prefix + 'f_auto,q_auto:good,c_limit,w_' + width + '/v22/photo.jpg')
   }
 })
+
+const requestBase = '/membership-requests'
+const policyPath = '/settings/membership-approval'
+const confirmFunds = { paymentReceivedConfirmed: true }
+
+async function applicant(label, age = 25) {
+  const admin = await fixtureAccount(label + 'Admin', 'admin')
+  const account = await fixtureAccount(label)
+  const plan = await models.Plan.create({ name: label + ' plan', price: 100, duration: 30 })
+  const body = { phone: '03000000000', age, plan: plan.id }
+  const { member } = await api('POST', '/members/join', 201, account.jwt, body)
+  const path = requestBase + '/' + member._id
+  const verify = (status = 200) => api('PATCH', '/members/' + member._id + '/eligibility', status,
+    admin.jwt, { ageCategory: 'Adult', eligibilityConfirmed: true })
+  const pay = (status = 201) => api('POST', '/payments', status, account.jwt, { planId: plan.id, method: 'Cash' })
+  const decide = (action, reason, status = 200) => api('PATCH', path, status, admin.jwt, { action, reason })
+  return { admin, account, plan, body, member, path, verify, pay, decide }
+}
+
+test('manual approval is separate from payment and only one concurrent review can activate', async () => {
+  const { account, admin, path, body, member, verify, pay, plan } = await applicant('newadult')
+  const { settings } = await api('GET', policyPath, 200, admin.jwt)
+  assert.equal(settings.mode, 'Manual')
+  await api('GET', policyPath, 403, account.jwt)
+  await api('PUT', policyPath, 400, admin.jwt, { ...settings, reminderHours: 7 })
+  await api('PUT', policyPath, 400, admin.jwt, { ...settings, adminEmails: 'true' })
+  assert.equal((await api('GET', '/settings', 200)).settings.membershipApproval, undefined)
+  await api('POST', '/members/join', 409, account.jwt, body)
+  await api('POST', '/members/join', 400, account.jwt, { ...body, status: 'Active' })
+  const unverified = await fixtureAccount('notverified', 'member', { isVerified: false })
+  await api('POST', '/members/join', 403, unverified.jwt, body)
+  await api('PATCH', path, 403, account.jwt, { action: 'approve' })
+  await pay(403)
+  const list = await api('GET', requestBase + '?search=newadult&status=Eligibility&limit=1', 200, admin.jwt)
+  assert.equal(list.summary.Eligibility, 1)
+  assert.equal(list.items[0].plan.name, plan.name)
+  await verify()
+  assert.equal((await api('GET', path, 200, admin.jwt)).request.stage, 'Payment')
+  const { payment } = await pay()
+  await pay(409)
+  await api('PATCH', '/payments/' + payment._id + '/approve', 400, admin.jwt, {})
+  const paid = await api('PATCH', '/payments/' + payment._id + '/approve', 200, admin.jwt, confirmFunds)
+  assert.equal(paid.activated, false)
+  const me = await api('GET', '/auth/me', 200, account.jwt)
+  assert.equal(me.membership.application.paymentStatus, 'Paid')
+  assert.equal(me.membership.canSubmitPayment, false)
+  assert.equal(me.membershipStatus ?? me.user.membershipStatus, 'Pending')
+  await pay(409)
+  const approve = () => fetch(base + path, { method: 'PATCH',
+    headers: { Authorization: 'Bearer ' + admin.jwt, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'approve' }) })
+  const attempts = await Promise.all([approve(), approve()])
+  assert.deepEqual(attempts.map(r => r.status).sort(), [200, 409])
+  const saved = await models.Member.findById(member._id).select('+application')
+  assert.equal(saved.application.method, 'Manual')
+  assert.equal(saved.expiry - saved.joining, 30 * 86400000)
+  assert.equal(saved.joining.getTime(), saved.application.activatedAt.getTime())
+  assert.equal(await models.MembershipEvent.countDocuments({ memberId: member._id, action: 'activated' }), 1)
+  assert.equal(await models.Notification.countDocuments({ recipientId: account.record._id, message: /now active/ }), 1)
+  assert.ok(await models.Notification.exists({ targetPage: 'membership-requests', recipientId: admin.record._id, referenceId: member._id }))
+  assert.equal((await api('GET', '/auth/me', 200, account.jwt)).user.membershipStatus, 'Active')
+})
+
+test('automatic activation, confirmation, restrictions, payment retries and renewal', async () => {
+  const { account, admin, path, verify, pay, plan, member } = await applicant('autoapp')
+  const { settings } = await api('GET', policyPath, 200, admin.jwt)
+  await api('PUT', policyPath, 200, admin.jwt, { ...settings, mode: 'Automatic', activationEmails: true })
+  await verify()
+  const first = await pay()
+  assert.equal((await api('GET', path, 200, admin.jwt)).request.application.paymentStatus, 'Pending')
+  await api('PATCH', '/payments/' + first.payment._id + '/reject', 200, admin.jwt, { reason: 'Payment not received' })
+  assert.equal((await api('GET', path, 200, admin.jwt)).request.application.paymentStatus, 'Rejected')
+  const { payment } = await pay()
+  const confirm = status => api('PATCH', '/payments/' + payment._id + '/approve', status, admin.jwt, confirmFunds)
+  await models.Plan.updateOne({ _id: plan._id }, { status: 'Inactive' })
+  await confirm(409)
+  await models.Plan.updateOne({ _id: plan._id }, { status: 'Active' })
+  await models.User.updateOne({ _id: account.record._id }, { isActive: false })
+  await confirm(409)
+  await models.User.updateOne({ _id: account.record._id }, { isActive: true })
+  assert.equal((await confirm(200)).activated, true)
+  await confirm(409)
+  assert.equal((await api('GET', path, 200, admin.jwt)).request.stage, 'Automatic')
+  assert.equal(await models.MembershipMail.countDocuments({ memberId: member._id, state: 'Sent' }), 1)
+  const active = await models.Member.findById(member._id)
+  const { payment: renewal } = await pay()
+  await api('PATCH', '/payments/' + renewal._id + '/approve', 200, admin.jwt, confirmFunds)
+  assert.equal((await models.Member.findById(member._id)).expiry - active.expiry, 30 * 86400000)
+  await api('PUT', policyPath, 200, admin.jwt, settings)
+})
+
+test('information hold, rejection, guardian restrictions and no approval by timeout', async () => {
+  const { admin, account, decide, verify, path, pay } = await applicant('reviewhold')
+  await verify()
+  await decide('request-info', 'Please confirm the plan')
+  await pay(409)
+  await decide('reject', ' ', 400)
+  await decide('reject', 'Verification failed')
+  await decide('approve', '', 409)
+  await pay(409)
+  assert.equal((await api('GET', '/auth/me', 200, account.jwt)).membership.application.reason, 'Verification failed')
+  assert.equal((await api('GET', path, 200, admin.jwt)).request.stage, 'Rejected')
+  const minor = await applicant('youngapp', 14)
+  await minor.verify(409)
+  await api('PATCH', '/members/' + minor.member._id + '/eligibility', 409, admin.jwt, {
+    ageCategory: 'Minor', guardianApprovalStatus: 'Approved', eligibilityConfirmed: true, guardianConsentConfirmed: true
+  })
+  await minor.pay(403)
+  assert.equal((await minor.decide('approve')).activated, false)
+  assert.equal((await api('GET', minor.path, 200, admin.jwt)).request.stage, 'Guardian')
+})
+
+test('cron authentication, overlapping runs, configured interval, expiry and resolved requests', async () => {
+  const { admin, member, decide } = await applicant('dueapp')
+  const { settings } = await api('GET', policyPath, 200, admin.jwt)
+  await api('PUT', policyPath, 200, admin.jwt, { ...settings, reminderHours: 12 })
+  const now = Date.now()
+  await models.Member.updateOne({ _id: member._id }, { 'application.submittedAt': new Date(now - 13*3600000) })
+  const { profile } = await fixtureMembership('expireapp')
+  const secret = 'test-only-scheduler-value'
+  process.env.CRON_SECRET = secret
+  const cron = requestBase + '/reminders'
+  await api('GET', cron, 403, admin.jwt)
+  const run = () => api('GET', cron, 200, secret)
+  await Promise.all([run(), run()])
+  const count = (memberId, action) => models.MembershipEvent.countDocuments({ memberId, action })
+  assert.equal(await count(member._id, 'overdue'), 1)
+  assert.equal(await count(profile._id, 'expiring'), 1)
+  assert.equal((await models.Member.findById(member._id)).status, 'Pending')
+  const { runReminders } = await import('../services/membershipReminders.js')
+  await runReminders(new Date(now + 11*3600000))
+  assert.equal(await count(member._id, 'overdue'), 1)
+  await runReminders(new Date(now + 13*3600000))
+  assert.equal(await count(member._id, 'overdue'), 2)
+  await decide('reject', 'Not eligible')
+  await runReminders(new Date(now + 48*3600000))
+  assert.equal(await count(member._id, 'overdue'), 2)
+  assert.equal(await count(profile._id, 'expired'), 1)
+  await api('PUT', policyPath, 200, admin.jwt, settings)
+  delete process.env.CRON_SECRET
+})

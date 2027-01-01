@@ -163,7 +163,7 @@ export async function getMe(req, res) {
       })
 
         .select(
-          'name phone plan joining expiry status declaredAgeCategory ageDeclaredAt ageCategory guardianApprovalStatus eligibilityVerifiedAt eligibilityVerifiedBy guardianApprovedAt guardianApprovedBy assignedTrainer trainerAssignedAt'
+          'name phone plan joining expiry status declaredAgeCategory ageDeclaredAt ageCategory guardianApprovalStatus eligibilityVerifiedAt eligibilityVerifiedBy guardianApprovedAt guardianApprovedBy assignedTrainer trainerAssignedAt application'
         )
 
         .populate(
@@ -312,6 +312,10 @@ export async function getMe(req, res) {
 
           hasMembership &&
 
+          (!member.application || member.application.activatedAt ||
+            (!['NeedsInfo', 'Rejected'].includes(member.application.decision) &&
+             !['Paid', 'Pending'].includes(member.application.paymentStatus))) &&
+
           membershipEligible &&
 
           ageCategory === 'Adult' &&
@@ -420,7 +424,7 @@ export async function getMe(req, res) {
         // ========================================
 
         membership = {
-
+          application: member.application || null,
           _id: member._id,
 
           name: member.name,

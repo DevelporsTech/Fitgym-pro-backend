@@ -1,3 +1,5 @@
+import { canReview, evaluateActivation } from '../services/membershipActivation.js'
+import { recordEvent, deliverMembershipMail } from '../services/membershipEvents.js'
 import crypto from 'node:crypto'
 import mongoose from 'mongoose'
 
@@ -150,7 +152,7 @@ export async function requestGuardianApproval(req, res) {
 
       userId: req.user._id
 
-    })
+    }).select('+application')
 
     if (!member) {
 
@@ -165,6 +167,7 @@ export async function requestGuardianApproval(req, res) {
     // Validate Membership State
 
     if (
+      member.application?.decision === 'Rejected' ||
       member.status !== 'Pending' ||
       member.ageCategory === 'Adult' ||
       member.guardianApprovalStatus === 'Approved'
@@ -519,52 +522,29 @@ export async function respondGuardianApproval(req, res) {
 
     // Atomically Consume Approval Token
 
-    const approval =
-      await GuardianApproval.findOneAndUpdate(
-
-        {
-
-          tokenHash: hashToken(token),
-
-          status: 'Pending',
-
-          tokenUsedAt: null,
-
-          expiresAt: {
-            $gt: now
-          }
-
-        },
-
-        {
-
-          $set: {
-
-            status: approved
-              ? 'ConsentReceived'
-              : 'Declined',
-
-            tokenUsedAt: now,
-
-            consentReceivedAt: approved
-              ? now
-              : null,
-
-            declinedAt: approved
-              ? null
-              : now
-
-          }
-
-        },
-
-        {
-          returnDocument: 'after',
-          runValidators: true
-        }
-
+    const approval = await mongoose.connection.transaction(async session => {
+      const saved = await GuardianApproval.findOneAndUpdate(
+        { tokenHash: hashToken(token), status: 'Pending', tokenUsedAt: null, expiresAt: { $gt: now } },
+        { $set: {
+          status: approved ? 'ConsentReceived' : 'Declined', tokenUsedAt: now,
+          consentReceivedAt: approved ? now : null, declinedAt: approved ? null : now
+        } },
+        { returnDocument: 'after', runValidators: true, session }
       )
-
+      if (!saved) return null
+      const member = await Member.findOne({ _id: saved.memberId, userId: saved.userId }).select('+application').session(session)
+      if (member?.application) {
+        canReview(member)
+        member.application.guardianStage = saved.status
+        if (!approved) member.guardianApprovalStatus = 'Rejected'
+        await member.save({ session })
+        await recordEvent(member, approved ? 'guardian-consent' : 'guardian-declined', session, {
+          key: saved._id, adminText: approved ? 'Guardian consent received. Verify identity and finalize approval.' : 'Guardian consent was declined.',
+          memberText: approved ? 'Guardian consent received. Gym verification is pending.' : 'Guardian consent was declined. Contact the gym.'
+        })
+      }
+      return saved
+    })
     if (!approval) {
 
       return res.status(409).json({
@@ -575,6 +555,7 @@ export async function respondGuardianApproval(req, res) {
     }
 
 
+    await deliverMembershipMail(approval.memberId)
     return res.status(200).json({
 
       success: true,
@@ -588,6 +569,7 @@ export async function respondGuardianApproval(req, res) {
     })
 
   } catch (error) {
+    if (error.status === 409) return res.status(409).json({ success: false, message: error.message })
 
     console.error(
       'Guardian Response Error:',
@@ -704,7 +686,7 @@ export async function finalizeGuardianApproval(req, res) {
 
     const now = new Date()
 
-    await mongoose.connection.transaction(
+    const memberId = await mongoose.connection.transaction(
 
       async session => {
 
@@ -804,7 +786,7 @@ export async function finalizeGuardianApproval(req, res) {
             session
           }
 
-        )
+        ).select('+application')
 
         if (!member) {
 
@@ -815,14 +797,21 @@ export async function finalizeGuardianApproval(req, res) {
           error.status = 409
 
           throw error
-
         }
-
+        if (member.application) {
+          canReview(member)
+          member.application.guardianStage = 'Approved'
+          await member.save({ session })
+          await recordEvent(member, 'guardian-finalized', session, { actorId: admin._id, key: approval._id })
+          await recordEvent(member, 'eligible', session, {
+            actorId: admin._id, memberText: 'Guardian approval is complete. Your eligibility has been verified.'
+          })
+          await evaluateActivation(member, session, admin._id)
+        }
+        return member._id
       }
-
     )
-
-
+    await deliverMembershipMail(memberId)
     return res.status(200).json({
 
       success: true,

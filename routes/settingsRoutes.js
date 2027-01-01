@@ -1,3 +1,4 @@
+import { getPolicy, savePolicy } from '../controllers/membershipRequestController.js'
 import express from 'express'
 import { getMarketing, updateMarketing } from '../controllers/marketingController.js'
 
@@ -24,6 +25,9 @@ import {
 } from '../middleware/uploadMiddleware.js'
 
 const router = express.Router()
+
+router.get('/membership-approval', protect, authorize('admin'), getPolicy)
+router.put('/membership-approval', protect, authorize('admin'), savePolicy)
 
 router.get('/marketing', getMarketing)
 router.put('/marketing', protect, authorize('admin'), updateMarketing)

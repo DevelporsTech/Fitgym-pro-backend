@@ -4,7 +4,26 @@ import mongoose from 'mongoose'
 // MEMBER SCHEMA
 // ========================================
 
+// Absent on pre-existing members. Only the request workflow may set these fields.
+const applicationSchema = new mongoose.Schema({
+  submittedAt: { type: Date, required: true },
+  decision: { type: String, enum: ['Pending', 'Approved', 'NeedsInfo', 'Rejected'], default: 'Pending' },
+  reason: { type: String, maxlength: 500, default: '' },
+  reviewedAt: Date,
+  paymentStatus: { type: String, enum: ['None', 'Pending', 'Paid', 'Rejected'], default: 'None' },
+  paymentId: mongoose.Schema.Types.ObjectId,
+  paymentReason: { type: String, maxlength: 500 },
+  guardianStage: { type: String, enum: ['ConsentReceived', 'Declined', 'Approved', 'Pending'] },
+  activatedAt: Date,
+  method: { type: String, enum: ['Manual', 'Automatic'] },
+  lastReminderAt: Date
+}, { _id: false })
+
 const memberSchema = new mongoose.Schema({
+  application: { type: applicationSchema, select: false, default: undefined },
+  expiryNoticeFor: { type: Date, select: false },
+  expiredNoticeFor: { type: Date, select: false },
+
 
   // ========================================
   // USER ACCOUNT REFERENCE
@@ -219,6 +238,11 @@ memberSchema.index({
 // ========================================
 // CREATE MEMBER MODEL
 // ========================================
+
+memberSchema.index({ 'application.submittedAt': -1, _id: -1 }, {
+  partialFilterExpression: { 'application.submittedAt': { $exists: true } }
+})
+memberSchema.index({ status: 1, expiry: 1 })
 
 const Member =
   mongoose.models.Member ||

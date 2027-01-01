@@ -29,9 +29,30 @@ function hideSplashId(_doc, value) {
   return value
 }
 
+export const approvalDefaults = {
+  mode: 'Manual',
+  requestNotifications: true,
+  adminEmails: false,
+  pendingReminders: true,
+  reminderHours: 24,
+  activationEmails: false,
+  expiryReminders: true
+}
+
+const approvalSchema = new mongoose.Schema({
+  mode: { type: String, enum: ['Manual', 'Automatic'] },
+  requestNotifications: Boolean,
+  adminEmails: Boolean,
+  pendingReminders: Boolean,
+  reminderHours: { type: Number, enum: [12, 24, 48, 72] },
+  activationEmails: Boolean,
+  expiryReminders: Boolean
+}, { _id: false })
+
 const settingsSchema = new mongoose.Schema(
 
   {
+    membershipApproval: { type: approvalSchema, select: false },
 
     // ========================================
     // SINGLE SETTINGS DOCUMENT

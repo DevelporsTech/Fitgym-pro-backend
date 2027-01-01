@@ -108,6 +108,8 @@ const notificationSchema = new mongoose.Schema({
     type: String,
     enum: [
       'dashboard',
+      'membership-requests',
+      'membership',
       'trainers',
       'members',
       'assigned-members',

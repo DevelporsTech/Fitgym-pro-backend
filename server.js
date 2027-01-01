@@ -1,3 +1,4 @@
+import membershipRequestRoutes from './routes/membershipRequestRoutes.js'
 import { invalidateReads } from './utils/publicDelivery.js'
 import generateToken from './utils/generateToken.js'
 import jwt from 'jsonwebtoken'
@@ -917,6 +918,8 @@ app.use(
 // ========================================
 // MEMBER MANAGEMENT
 // ========================================
+
+app.use('/api/membership-requests', membershipRequestRoutes)
 
 app.use(
 
