@@ -1,3 +1,4 @@
+import { appearanceDefaults, validAppearance } from '../utils/appearance.js'
 import mongoose from 'mongoose'
 import { validOrigin, validShareImage, validSocialLinks, validText } from '../utils/publicSeo.js'
 
@@ -70,12 +71,14 @@ const settingsSchema = new mongoose.Schema(
     // GENERAL GYM SETTINGS
     // ========================================
 
+    appearance: { type: mongoose.Schema.Types.Mixed, validate: validAppearance, default: undefined },
+
     gymName: {
       type: String,
       required: true,
       trim: true,
       maxlength: 100,
-      default: 'FitGym Pro'
+      default: 'ManeForge Gym'
     },
 
     seoTitle: { type: String, trim: true, maxlength: 100, default: '', validate: validText },
@@ -118,19 +121,19 @@ const settingsSchema = new mongoose.Schema(
       type: String,
       trim: true,
       maxlength: 100,
-      default: 'Train With Purpose'
+      default: 'Train Like a Beast. Rise Like a King.'
     },
     splashBackgroundColor: {
       type: String,
       trim: true,
       match: /^#[0-9a-fA-F]{6}$/,
-      default: '#090b0e'
+      default: appearanceDefaults.dark.background
     },
     splashLoadingColor: {
       type: String,
       trim: true,
       match: /^#[0-9a-fA-F]{6}$/,
-      default: '#f97316'
+      default: appearanceDefaults.dark.primary
     },
     splashDuration: {
       type: Number,
@@ -143,7 +146,7 @@ const settingsSchema = new mongoose.Schema(
       type: String,
       trim: true,
       match: /^#[0-9a-fA-F]{6}$/,
-      default: '#f97316'
+      default: appearanceDefaults.dark.primary
     },
 
     // ========================================

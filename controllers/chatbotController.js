@@ -1,3 +1,4 @@
+import { brandDefaults } from '../utils/appearance.js'
 import Settings from '../models/Settings.js'
 
 import {
@@ -57,6 +58,7 @@ const chatbotSettingsFields = [
 
   'gymName',
   'primaryColor',
+  'appearance',
 
   'chatbotEnabled',
   'chatbotName',
@@ -234,13 +236,7 @@ async function getChatbotSettings() {
 
   const defaults = new Settings().toObject()
 
-  const data = {
-
-    ...defaults,
-
-    ...settings
-
-  }
+  const data = brandDefaults({ ...defaults, ...settings })
 
   // ======================================
   // GYM BRANDING
@@ -250,7 +246,7 @@ async function getChatbotSettings() {
 
     data.gymName,
 
-    'FitGym Pro',
+    'ManeForge Gym',
 
     100
 
@@ -260,7 +256,7 @@ async function getChatbotSettings() {
 
     data.primaryColor,
 
-    '#f97316'
+    '#C6FF00'
 
   )
 

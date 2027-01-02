@@ -70,7 +70,7 @@ export function getConversationResponse(
   const text = normalize(message)
 
   const gymName =
-    context?.gym?.name || 'FitGym Pro'
+    context?.gym?.name || 'ManeForge Gym'
 
   if (!text) return null
 

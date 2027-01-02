@@ -131,15 +131,23 @@ export const listRequests = handle(async req => {
 export const reviewRequest = handle(async req => {
   const { id } = req.params
   if (!mongoose.isObjectIdOrHexString(id)) invalid('Invalid member ID')
-  fields(req.body, ['action', 'reason'])
+  fields(req.body, ['action', 'reason', 'reviewedAt'])
   const { action, reason = '' } = req.body
   if (!['approve', 'reject', 'request-info'].includes(action) || typeof reason !== 'string' ||
       reason.length > 500 || (action !== 'approve' && !reason.trim())) invalid('Provide a valid decision and reason')
+  let expectedReview = req.body.reviewedAt
+  if (expectedReview != null && (typeof expectedReview !== 'string' ||
+      !Number.isFinite(Date.parse(expectedReview)) ||
+      new Date(expectedReview).toISOString() !== expectedReview)) invalid('Invalid review date')
   const actorId = req.user._id
   const result = await mongoose.connection.transaction(async session => {
     const member = await Member.findById(id).select('+application').session(session)
     if (!member?.application) throw Object.assign(new Error('Request not found'), { status: 404 })
     const app = canReview(member)
+    // Keep the original decision on a transaction retry, even for older API clients.
+    const currentReview = app.reviewedAt?.toISOString() ?? null
+    if (expectedReview === undefined) expectedReview = currentReview
+    if (expectedReview !== currentReview) throw conflict('Another administrator reviewed this request. Refresh and try again.')
     const decision = { approve: 'Approved', reject: 'Rejected', 'request-info': 'NeedsInfo' }[action]
     if (app.decision === decision) throw conflict('This decision was already recorded')
     if (action === 'reject' && ['Pending', 'Paid'].includes(app.paymentStatus)) {

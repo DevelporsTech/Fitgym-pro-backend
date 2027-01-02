@@ -1,3 +1,4 @@
+import { brandDefaults } from './appearance.js'
 import nodemailer from 'nodemailer'
 import Settings from '../models/Settings.js'
 
@@ -28,15 +29,15 @@ async function sendPasswordResetEmail(email, otp) {
   }).lean()
 
   const gymName = String(
-    settings?.gymName || 'FitGym Pro'
+    settings?.gymName || 'ManeForge Gym'
   ).replace(/[\r\n]/g, ' ')
 
   const safeGymName = escapeHtml(gymName)
 
   const primaryColor =
     /^#[a-fA-F0-9]{6}$/.test(settings?.primaryColor || '')
-      ? settings.primaryColor
-      : '#f97316'
+      ? brandDefaults(settings).primaryColor
+      : '#C6FF00'
 
   const transporter = nodemailer.createTransport({
 
@@ -92,7 +93,7 @@ you can safely ignore this email.
 <body style="
   margin:0;
   padding:24px 12px;
-  background-color:#090b0e;
+  background-color:#0A0B08;
   font-family:Arial,sans-serif;
 ">
 
@@ -151,7 +152,7 @@ you can safely ignore this email.
       </p>
 
       <div style="
-        background-color:#090b0e;
+        background-color:#0A0B08;
         border:1px solid ${primaryColor};
         border-radius:12px;
         padding:24px 10px;

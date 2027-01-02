@@ -6,7 +6,7 @@ import nodemailer from 'nodemailer'
 import bcrypt from 'bcryptjs'
 import generateToken from '../utils/generateToken.js'
 
-let db, server, base, user, token, mail
+let db, server, base, user, token, mail, mailFailure
 const id = () => new mongoose.Types.ObjectId()
 const credentials = { email: 'test@example.invalid', password: 'TestOnly!94260' }
 const { models } = mongoose
@@ -24,7 +24,11 @@ before(async () => {
     CLOUDINARY_CLOUD_NAME: 'test', CLOUDINARY_API_KEY: 'test', CLOUDINARY_API_SECRET: 'test'
   })
   assert.match(process.env.MONGO_URI, /^mongodb:\/\/127\.0\.0\.1:/)
-  nodemailer.createTransport = () => ({ sendMail: async data => { mail = data.html; return {} } })
+  nodemailer.createTransport = () => ({ sendMail: async data => {
+    if (mailFailure) throw mailFailure
+    mail = data.html
+    return {}
+  } })
   const { default: app } = await import('../server.js')
   await mongoose.connect(process.env.MONGO_URI)
   await Promise.all(Object.values(models).map(model => model.init()))
@@ -55,9 +59,9 @@ const splashDefaults = {
   splashEnabled: true,
   splashLogo: '',
   useGymLogo: true,
-  splashTagline: 'Train With Purpose',
-  splashBackgroundColor: '#090b0e',
-  splashLoadingColor: '#f97316',
+  splashTagline: 'Train Like a Beast. Rise Like a King.',
+  splashBackgroundColor: '#0A0B08',
+  splashLoadingColor: '#C6FF00',
   splashDuration: 2
 }
 
@@ -69,9 +73,9 @@ function checkBranding(data, expected) {
   }
 }
 
-async function splashUpload(jwt, bytes, mime, fields = {}) {
+async function splashUpload(jwt, bytes, mime, fields = {}, field = 'splashLogo') {
   const form = new FormData()
-  form.set('splashLogo', new Blob([bytes], { type: mime }), 'logo.' + mime.split('/')[1])
+  form.set(field, new Blob([bytes], { type: mime }), 'logo.' + mime.split('/')[1])
   for (const [key, value] of Object.entries(fields)) form.set(key, String(value))
   const response = await fetch(base + '/settings', {
     method: 'PUT', body: form, headers: { Authorization: 'Bearer ' + jwt }
@@ -532,7 +536,27 @@ test('minor joins, guardian consents, admin verifies', async () => {
   await api('PATCH', path, 409, admin, confirmation)
   await api('POST', prefix+'respond', 200, null, { token, decision: 'approve' })
   await api('PATCH', path, 200, admin, confirmation)
-  assert.equal((await models.Member.findOne({ userId: child._id })).guardianApprovalStatus, 'Approved')
+  const childMember = await models.Member.findOne({ userId: child._id })
+  assert.equal(childMember.guardianApprovalStatus, 'Approved')
+  const { settings } = await api('GET', policyPath, 200, admin)
+  await api('PUT', policyPath, 200, admin, { ...settings, mode: 'Automatic' })
+  try {
+    const cash = { memberId: childMember.id, planId: plan.id, method: 'Cash' }
+    await api('POST', '/payments', 403, jwt, cash)
+    await api('POST', '/payments', 400, admin, cash)
+    const managed = { guardianManagedPaymentConfirmed: true }
+    const { payment } = await api('POST', '/payments', 201, admin, { ...cash, ...managed })
+    const approve = '/payments/' + payment._id + '/approve'
+    await api('PATCH', approve, 400, admin, confirmFunds)
+    assert.equal((await api('PATCH', approve, 200, admin, { ...confirmFunds, ...managed })).activated, true)
+    const me = await api('GET', '/auth/me', 200, jwt)
+    assert.equal(me.membership.application.method, 'Automatic')
+    assert.equal(me.membership.canSubmitPayment, false)
+    await api('PATCH', '/members/' + childMember.id + '/eligibility', 409, admin,
+      { ageCategory: 'Adult', eligibilityConfirmed: true })
+  } finally {
+    await api('PUT', policyPath, 200, admin, settings)
+  }
 })
 
 test('exercise draft, withdrawal, publication and re-review', async () => {
@@ -1268,6 +1292,7 @@ test('manual approval is separate from payment and only one concurrent review ca
   assert.equal(list.summary.Eligibility, 1)
   assert.equal(list.items[0].plan.name, plan.name)
   await verify()
+  await api('POST', '/payments', 400, account.jwt, { planId: plan.id, method: 'Cash', status: 'Paid' })
   assert.equal((await api('GET', path, 200, admin.jwt)).request.stage, 'Payment')
   const { payment } = await pay()
   await pay(409)
@@ -1276,6 +1301,10 @@ test('manual approval is separate from payment and only one concurrent review ca
   assert.equal(paid.activated, false)
   const me = await api('GET', '/auth/me', 200, account.jwt)
   assert.equal(me.membership.application.paymentStatus, 'Paid')
+  assert.equal(me.membership.ageVerified, true)
+  const own = (await api('GET', '/members/me/membership', 200, account.jwt)).member
+  assert.equal(own.application.paymentStatus, 'Paid')
+  assert.equal(own.eligibilityVerifiedBy, undefined)
   assert.equal(me.membership.canSubmitPayment, false)
   assert.equal(me.membershipStatus ?? me.user.membershipStatus, 'Pending')
   await pay(409)
@@ -1326,6 +1355,8 @@ test('information hold, rejection, guardian restrictions and no approval by time
   const { admin, account, decide, verify, path, pay } = await applicant('reviewhold')
   await verify()
   await decide('request-info', 'Please confirm the plan')
+  await api('GET', '/settings/payment', 403, account.jwt)
+  await api('PATCH', path, 409, admin.jwt, { action: 'approve', reviewedAt: null })
   await pay(409)
   await decide('reject', ' ', 400)
   await decide('reject', 'Verification failed')
@@ -1371,4 +1402,108 @@ test('cron authentication, overlapping runs, configured interval, expiry and res
   assert.equal(await count(profile._id, 'expired'), 1)
   await api('PUT', policyPath, 200, admin.jwt, settings)
   delete process.env.CRON_SECRET
+})
+
+test('SMTP failures do not roll back activation or duplicate member notifications', async () => {
+  const { admin, member, verify, pay } = await applicant('mailerror')
+  const { settings } = await api('GET', policyPath, 200, admin.jwt)
+  await api('PUT', policyPath, 200, admin.jwt, { ...settings, mode: 'Automatic', activationEmails: true })
+  try {
+    await verify()
+    const { payment } = await pay()
+    mailFailure = Object.assign(new Error('Fictional mailbox refused'), { responseCode: 550 })
+    const url = '/payments/' + payment._id + '/approve'
+    assert.equal((await api('PATCH', url, 200, admin.jwt, confirmFunds)).activated, true)
+    await api('PATCH', url, 409, admin.jwt, confirmFunds)
+    assert.equal(await models.MembershipMail.countDocuments({ memberId: member._id, state: 'Failed', attempts: 1 }), 1)
+    assert.equal(await models.Notification.countDocuments({ referenceId: member._id, message: /now active/ }), 1)
+  } finally {
+    mailFailure = null
+    await api('PUT', policyPath, 200, admin.jwt, settings)
+  }
+})
+
+test('gym logo uploads accept standalone multipart files, verify pixels and preserve other settings', async t => {
+  const { jwt } = await fixtureAccount('gymbrand', 'admin')
+  const media = await mockSplashMedia(t)
+  const { default: sharp } = await import('sharp')
+  const before = (await api('GET', '/settings', 200)).settings
+  const upload = (auth, bytes, type) => splashUpload(auth, bytes, type, {}, 'logo')
+  const image = sharp({ create: { width: 64, height: 64, channels: 4, background: '#012345' } })
+  const png = await image.clone().png().toBuffer()
+  const visitor = await fixtureAccount('logovisitor')
+  assert.equal((await upload(visitor.jwt, png, 'image/png')).status, 403)
+  assert.equal((await upload(jwt, png.subarray(0, 24), 'image/png')).status, 415)
+  assert.equal(media.uploads.length, 0)
+  for (const format of ['jpeg', 'png', 'webp']) {
+    const bytes = await image.clone().toFormat(format).toBuffer()
+    const response = await upload(jwt, bytes, 'image/' + format)
+    assert.equal(response.status, 200)
+    assert.ok(media.uploads.at(-1).startsWith('fitgym-pro/settings/logos/'))
+    const current = await api('GET', '/settings', 200)
+    assert.equal(current.settings.logo, response.data.settings.logo)
+    assert.match(current.settings.logo, /^https:\/\/example\.invalid\//)
+    assert.equal(current.settings.gymName, before.gymName)
+    assert.equal(current.settings.splashLogo, before.splashLogo)
+    assert.equal(JSON.stringify(current).includes(media.uploads.at(-1)), false)
+  }
+})
+
+test('appearance settings are admin-only writes with strict public palettes and safe partial updates', async () => {
+  const { jwt } = await fixtureAccount('themeowner', 'admin')
+  const other = await fixtureAccount('themeuser')
+  const { appearanceDefaults } = await import('../utils/appearance.js')
+  const get = async () => (await api('GET', '/settings', 200)).settings
+  const before = await get()
+  assert.equal(before.appearance.defaultMode, 'dark')
+  const appearance = { ...appearanceDefaults, defaultMode: 'system', allowSwitch: false,
+    dark: { ...appearanceDefaults.dark, primary: '#22CC66' } }
+  await api('PUT', '/settings', 403, other.jwt, { appearance })
+  for (const invalid of [null, {}, { ...appearance, defaultMode: 'red' }, { ...appearance, allowSwitch: 1 },
+    { ...appearance, token: 'never public' }, { ...appearance, dark: { ...appearance.dark, card: 'url(file:bad)' } },
+    { ...appearance, light: { ...appearance.light, extra: 'unexpected' } }]) {
+    await api('PUT', '/settings', 400, jwt, { appearance: invalid })
+  }
+  await api('PUT', '/settings', 200, jwt, { appearance })
+  const current = await get()
+  assert.deepEqual(current.appearance, appearance)
+  assert.equal(current.primaryColor, '#22CC66')
+  assert.equal(current.logo, before.logo)
+  await api('PUT', '/settings', 200, jwt, { primaryColor: '#114499' })
+  assert.equal((await get()).appearance.dark.primary, '#114499')
+  assert.equal((await get()).appearance.light.primary, appearance.light.primary)
+  await api('PUT', '/settings', 200, jwt, { appearance: appearanceDefaults })
+  assert.deepEqual((await get()).appearance, appearanceDefaults)
+})
+
+test('branding dry-run planner preserves customer branding and is idempotent', async () => {
+  const { brandingPatch } = await import('../scripts/maneForgeBranding.js')
+  const legacy = { gymName: 'MANEFORGE GYM', primaryColor: '#f97316', logo: '/custom.png', heroHeading: 'Custom text' }
+  assert.deepEqual(brandingPatch({ ...legacy, gymName: 'Independent Fitness' }), {})
+  assert.deepEqual(brandingPatch({ ...legacy, appearance: {} }), {})
+  const updates = brandingPatch(legacy)
+  assert.deepEqual(updates, { primaryColor: '#C6FF00' })
+  assert.deepEqual(brandingPatch({ ...legacy, ...updates }), {})
+})
+
+test('ManeForge public settings translate the saved orange defaults without affecting other gyms or records', async () => {
+  const { jwt } = await fixtureAccount('legacybrand', 'admin')
+  const key = { key: 'gym-settings' }
+  const legacy = { gymName: 'MANEFORGE GYM', primaryColor: '#f97316', splashLoadingColor: '#F97316',
+    splashBackgroundColor: '#090b0e', chatbotPrimaryColor: '#f97316' }
+  await models.Settings.updateOne(key, { $unset: { appearance: 1 } })
+  await api('PUT', '/settings', 200, jwt, legacy)
+  const now = (await api('GET', '/settings', 200)).settings
+  for (const field of ['primaryColor', 'splashLoadingColor', 'chatbotPrimaryColor']) assert.equal(now[field], '#C6FF00')
+  assert.equal(now.appearance.dark.primary, '#C6FF00')
+  assert.equal(now.appearance.light.primary, '#4D7C0F')
+  assert.equal((await models.Settings.findOne(key)).primaryColor, '#f97316')
+  await api('PUT', '/settings', 200, jwt, { appearance: now.appearance })
+  const saved = (await api('GET', '/settings', 200)).settings
+  for (const field of ['primaryColor', 'splashLoadingColor', 'chatbotPrimaryColor']) assert.equal(saved[field], '#C6FF00')
+  assert.equal(saved.splashBackgroundColor, '#0A0B08')
+  assert.equal((await api('GET', '/chatbot/status', 200)).settings.primaryColor, '#C6FF00')
+  await models.Settings.updateOne(key, { $unset: { appearance: 1 }, $set: legacy })
+  await api('PUT', '/settings', 200, jwt, { gymName: 'Unrelated Fitness' })
+  assert.equal((await api('GET', '/settings', 200)).settings.primaryColor, '#f97316')
 })

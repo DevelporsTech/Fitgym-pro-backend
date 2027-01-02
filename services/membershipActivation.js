@@ -70,7 +70,7 @@ export async function evaluateActivation(member, session, actorId) {
   // Include the account and plan in the write set so suspension or retirement
   // racing the final decision causes a transactional retry with a fresh snapshot.
   const user = await User.updateOne({
-    _id: member.userId, role: 'member', isActive: true, isVerified: true,
+    _id: member.userId, role: 'member', isActive: true, disabledAt: null, isVerified: true,
     mustChangePassword: { $ne: true }
   }, { $inc: { __v: 1 } }, { session, timestamps: false })
   if (!user.matchedCount) throw conflict('The member account is currently restricted')

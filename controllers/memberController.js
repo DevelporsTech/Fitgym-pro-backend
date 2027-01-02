@@ -714,7 +714,7 @@ export async function getMyMembership(req, res) {
 
       userId: user._id
 
-    }).populate(
+    }).select('+application -eligibilityVerifiedBy -guardianApprovedBy -trainerAssignedBy').populate(
       'plan',
       'name price duration features status'
     )
@@ -844,7 +844,7 @@ export async function requestMembership(req, res) {
 
             _id: userId,
 
-            role: 'member', isActive: true, mustChangePassword: { $ne: true },
+            role: 'member', isActive: true, disabledAt: null, mustChangePassword: { $ne: true },
 
             isVerified: true
 
@@ -1294,8 +1294,8 @@ export async function verifyMembershipEligibility(req, res) {
       const found = await Member.findById(id).select('+application').session(session)
       if (!found) return null
       const app = openApplication(found)
-      if (app) {
-        canReview(found)
+      if (app) canReview(found)
+      if (found.application) {
         if (ageCategory === 'Adult' && (needsGuardian(found) ||
             await GuardianApproval.exists({ memberId: found._id }).session(session))) {
           throw conflict('A guardian review cannot be bypassed')
@@ -1303,13 +1303,13 @@ export async function verifyMembershipEligibility(req, res) {
         if (ageCategory === 'Minor' && guardianApprovalStatus === 'Approved') {
           throw conflict('Use the guardian approval finalization workflow')
         }
-        if (app.paymentStatus === 'Paid' && ageCategory !== found.ageCategory) {
+        if (app?.paymentStatus === 'Paid' && ageCategory !== found.ageCategory) {
           throw conflict('Review the verified payment before changing eligibility')
         }
       }
       Object.assign(found, updates)
       await found.save({ session })
-      if (app) {
+      if (found.application) {
         await recordEvent(found, 'eligibility-review', session, {
           key: auditKey(), actorId: admin._id, reason: ageCategory + ' / ' + updates.guardianApprovalStatus
         })

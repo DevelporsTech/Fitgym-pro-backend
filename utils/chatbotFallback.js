@@ -134,7 +134,7 @@ export function getFallbackResponse(
 
   const gym = context?.gym || {}
 
-  const gymName = gym.name || 'FitGym Pro'
+  const gymName = gym.name || 'ManeForge Gym'
 
   const membershipPlans = safeArray(
     context?.membershipPlans
@@ -1939,6 +1939,7 @@ I cannot perform private account or administrative actions.`
     'about gym',
     'about us',
     'fitgym',
+    'maneforge gym',
     'fitgym pro',
     'facilities',
     'services',

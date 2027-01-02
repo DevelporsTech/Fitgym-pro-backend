@@ -1,4 +1,4 @@
-# FitGym Pro V2 HTTP reference
+# ManeForge Gym V2 HTTP reference
 
 Paths below include the API prefix. Send JSON unless uploading files. Use Authorization with Bearer followed by a space and the JWT. Public routes ignore login. A, T and M mean administrator, active trainer and member. T is restricted to assigned members and owned content for management. M reads their own records. A disabled, unverified or password-change-only account cannot use normal protected endpoints. Logout and password change accept temporary sessions.
 
@@ -13,12 +13,14 @@ Every JSON success includes success=true. Member account status takes the User I
 * Workout fields are name, description, category, difficulty, equipment, exercises[], warmUp, coolDown, safetyTips and requiresSupervision. Each step has order, instructions, restGuidance, notes and either exercise (ID) or customExercise (name, category, difficulty, equipment, description, instructions[], safetyTips).
 * Diet fields are name, description, category, meals[], nutritionTips, allergyNotes and image. Meals contain name, ingredients[], description and allergyNotes. Nutrition tips are guidance. There is no per-meal nutrient calculation.
 * Review uses decision (Approved or Rejected), reviewNotes and ageSuitability (YouthAppropriate or AdultsOnly for approval). Supply customExercisesReviewed for workouts containing custom steps. Publication status is Draft, Published or Hidden. Editing content requires fresh review.
-* Branding fields include gymName, tagline, primaryColor, heroHeading, heroHighlight, heroDescription, heroPrimaryButton, heroSecondaryButton, galleryLabel, galleryHeading, galleryHighlight, galleryDescription, email, phone, address, openingTime, closingTime, workingDays, chatbotEnabled, chatbotName, chatbotSubtitle, chatbotWelcomeMessage, chatbotPlaceholder, chatbotPrimaryColor, chatbotShowQuickQuestions, chatbotQuickQuestions, chatbotMemoryEnabled, chatbotMemoryDuration, chatbotShowMemoryIndicator, chatbotPosition, chatbotShowOnlineIndicator and chatbotShowBranding. Files use logo, heroImage, exerciseHeroImage, workoutHeroImage, dietHeroImage, splashLogo and socialShareImage.
+* Branding fields include gymName, tagline, primaryColor, appearance, heroHeading, heroHighlight, heroDescription, heroPrimaryButton, heroSecondaryButton, galleryLabel, galleryHeading, galleryHighlight, galleryDescription, email, phone, address, openingTime, closingTime, workingDays, chatbotEnabled, chatbotName, chatbotSubtitle, chatbotWelcomeMessage, chatbotPlaceholder, chatbotPrimaryColor, chatbotShowQuickQuestions, chatbotQuickQuestions, chatbotMemoryEnabled, chatbotMemoryDuration, chatbotShowMemoryIndicator, chatbotPosition, chatbotShowOnlineIndicator and chatbotShowBranding. Files use logo, heroImage, exerciseHeroImage, workoutHeroImage, dietHeroImage, splashLogo and socialShareImage.
 * Payment settings use jazzCashNumber, easyPaisaNumber, bankName, bankAccountNumber and bankAccountTitle. Payments use Cash, JazzCash, EasyPaisa or Bank Transfer. Non-cash payments require paymentProof. Member payment access requires a membership and submission is subject to eligibility.
 * Assignment fields are memberId, assignmentType (Exercise, Workout or DietPlan), resourceId, title, description, instructions, startDate and dueDate. Omit free-text guidance for minors and diet assignments. Details include assignment.resourceAvailable, resourceUnavailableReason and resource. Treat null as unavailable. Steps include the expanded exercise or customExercise. Progress moves from Pending to In Progress to Completed. A cancelled assignment is closed.
 * Login returns token, user and mustChangePassword. Replace the JWT after changing the password. Logout invalidates all sessions. After registering, request a verification code. For reset, exchange the OTP for resetToken. For guardian links, read token from the URL fragment. A guardian response requires separate administrator verification.
 
 ## Membership and session behavior
+
+See [Membership approval and operations](MEMBERSHIP_APPROVAL.md) for the private settings, review decisions, activation prerequisites and reminder schedule.
 
 * Login, profile, and membership summary use membershipStatus and hasActiveMembership. An Active membership must have started, be unexpired and have valid administrator verification. A minor also needs dated guardian approval. The status is Pending for an incomplete review or future start, Expired for a past expiry on a previously active membership, and None for a fitness-only account. The stored status remains available on the Member record.
 * The admin member list accepts status for the stored value and membershipStatus for the current computed value. Both accept Active, Pending or Expired and combine with search and plan filters. For example, GET /api/members?membershipStatus=Expired&limit=1 returns totalMembers for the dashboard without rewriting any membership records.
@@ -28,7 +30,25 @@ Every JSON success includes success=true. Member account status takes the User I
 * The public exercise, workout and diet libraries require administrator review and publication records. When a workout dependency becomes unavailable, remove the workout from the public view. The chatbot uses the same public visibility checks.
 * Gallery images have a 4 MiB limit. On Vercel the shared upload middleware caps combined images at 4 MiB. A payment proof is returned as a private image response. The payment JSON includes hasPaymentProof and omits the media identifier.
 
+## Website appearance
+
+The full public GET /api/settings response contains settings.appearance. New installations use dark mode and allow switching. Each user can choose light, dark or the operating system setting. The frontend stores this personal preference locally, independently of authentication.
+
+Only a verified active administrator can PUT /api/settings with an appearance field. Send a complete appearance object as JSON, or serialize that object as a JSON string in multipart requests. To change one option, copy the current appearance object from the full GET response and edit the desired value. Omit unrelated settings.
+
+| Field | Accepted value |
+|---|---|
+| defaultMode | dark, light or system |
+| allowSwitch | Boolean. When false, use defaultMode regardless of the saved personal preference. |
+| dark and light | Each palette requires background, navbar, sidebar, card, input, primary, hover, heading, paragraph, border, buttonText, success, warning and error. Values must be #RRGGBB. |
+
+Unknown keys, partial palettes, non-hex colors and conflicting primaryColor and appearance.dark.primary values return 400. The legacy primaryColor field still updates the dark accent. Appearance saves mirror the dark primary into that field. The default primary is #C6FF00 in dark mode and #4D7C0F in light mode. The full settings reset restores both palettes. The splash-only reset leaves appearance unchanged.
+
+The public response maps the previous default ManeForge accent to the new palette without changing stored documents or other gyms. See MANEFORGE_REBRAND.md for the optional targeted update.
+
 ## Splash screen branding
+
+Gym Logo can be saved independently using a multipart PUT to `/api/settings` with only the `logo` file. Use a complete PNG, JPEG or WebP up to 4 MiB and 32 megapixels. The saved public URL is returned in `settings.logo`.
 
 The existing settings document stores splash branding alongside gymName, logo and primaryColor. Use the default full view for splash branding. Send a verified, active administrator's Bearer token for all writes. GET is public.
 
@@ -44,9 +64,9 @@ The existing settings document stores splash branding alongside gymName, logo an
 | splashEnabled | Boolean. Skip the splash when false. | true |
 | splashLogo | One uploaded image named splashLogo, or an empty string to remove the custom logo. The response contains its HTTPS URL or an empty string. Do not send a URL. | Empty string |
 | useGymLogo | Boolean. Selecting the gym logo keeps the custom image for later. | true |
-| splashTagline | Trimmed string up to 100 characters. An empty string hides the tagline. | Train With Purpose |
-| splashBackgroundColor | Six hexadecimal digits prefixed by # | #090b0e |
-| splashLoadingColor | Six hexadecimal digits prefixed by # | #f97316 |
+| splashTagline | Trimmed string up to 100 characters. An empty string hides the tagline. | Train Like a Beast. Rise Like a King. |
+| splashBackgroundColor | Six hexadecimal digits prefixed by # | #0A0B08 |
+| splashLoadingColor | Six hexadecimal digits prefixed by # | #C6FF00 |
 | splashDuration | Number from 1 through 5 seconds, including fractions | 2 |
 | effectiveSplashLogo | Read only. Equals logo when useGymLogo is true and splashLogo otherwise. An empty string means no image. | Current gym logo |
 
@@ -58,9 +78,9 @@ Example partial JSON for PUT /api/settings
 {
   "splashEnabled": true,
   "useGymLogo": true,
-  "splashTagline": "Train With Purpose",
-  "splashBackgroundColor": "#090b0e",
-  "splashLoadingColor": "#f97316",
+  "splashTagline": "Train Like a Beast. Rise Like a King.",
+  "splashBackgroundColor": "#0A0B08",
+  "splashLoadingColor": "#C6FF00",
   "splashDuration": 2
 }
 ```
@@ -71,16 +91,16 @@ Example GET response showing the branding portion. The settings object also cont
 {
   "success": true,
   "settings": {
-    "gymName": "FitGym Pro",
+    "gymName": "ManeForge Gym",
     "logo": "/logo.png",
-    "primaryColor": "#f97316",
+    "primaryColor": "#C6FF00",
     "splashEnabled": true,
     "splashLogo": "",
     "useGymLogo": true,
     "effectiveSplashLogo": "/logo.png",
-    "splashTagline": "Train With Purpose",
-    "splashBackgroundColor": "#090b0e",
-    "splashLoadingColor": "#f97316",
+    "splashTagline": "Train Like a Beast. Rise Like a King.",
+    "splashBackgroundColor": "#0A0B08",
+    "splashLoadingColor": "#C6FF00",
     "splashDuration": 2
   }
 }
@@ -182,7 +202,7 @@ PUT /api/settings/membership-approval | A | mode, requestNotifications, adminEma
 GET /api/membership-requests | A | - | page, limit, search, status, from, to | items, summary, page, pages, total, reminderHours
 GET /api/membership-requests/count | A | - | - | count
 GET /api/membership-requests/:id | A | - | - | request
-PATCH /api/membership-requests/:id | A | action, reason | - | decision, activated
+PATCH /api/membership-requests/:id | A | action, reason, reviewedAt | - | decision, activated
 GET /api/membership-requests/reminders | Scheduler | Bearer CRON_SECRET | - | processed, delivered
 GET /api/settings | Public | - | view (full, seo, sitemap) | settings or urls
 GET /api/settings/marketing | Public | - | - | settings
@@ -318,7 +338,7 @@ Example of a compact gym response
 
 ### Software marketing
 
-`GET /api/settings/marketing` returns `{ success, settings }` for FitGym Pro software. `PUT /api/settings/marketing` accepts partial JSON from a verified administrator. This independent software record never inherits gym contact information. Unknown fields and invalid values return 400. Authentication failures return 401 or 403. The fields are businessName (required when supplied, 1 to 100 characters, default FitGym Pro), seoTitle (100), seoDescription (320), websiteUrl (HTTPS origin), socialShareImage (permanent HTTPS URL), publicContactEmail (254), publicPhone and whatsappNumber (7 to 15 digits with optional leading +), and socialMediaLinks (an array of up to ten HTTPS links). Use empty strings or an empty array to clear optional values. updatedAt is read-only and absent before first save. It dates this record only.
+`GET /api/settings/marketing` returns `{ success, settings }` for ManeForge Gym software. `PUT /api/settings/marketing` accepts partial JSON from a verified administrator. This independent software record never inherits gym contact information. Unknown fields and invalid values return 400. Authentication failures return 401 or 403. The fields are businessName (required when supplied, 1 to 100 characters, default ManeForge Gym), seoTitle (100), seoDescription (320), websiteUrl (HTTPS origin), socialShareImage (permanent HTTPS URL), publicContactEmail (254), publicPhone and whatsappNumber (7 to 15 digits with optional leading +), and socialMediaLinks (an array of up to ten HTTPS links). Use empty strings or an empty array to clear optional values. updatedAt is read-only and absent before first save. It dates this record only.
 
 ### Public lists and caching
 

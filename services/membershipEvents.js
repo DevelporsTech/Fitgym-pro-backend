@@ -79,7 +79,7 @@ export async function deliverMembershipMail(memberId, limit = 4) {
         try {
           // Message text is from the fixed templates below, never an admin note.
           const safe = job.message.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-          await sendEmail(user.email, job.title, '<p>' + safe + '</p><p>Sign in to FitGym Pro for details.</p>')
+          await sendEmail(user.email, job.title, '<p>' + safe + '</p><p>Sign in to ManeForge Gym for details.</p>')
           job.state = 'Sent'
           delivered++
         } catch (err) {

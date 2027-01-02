@@ -1,3 +1,4 @@
+import { appearanceDefaults, appearanceFor, brandDefaults, validAppearance } from '../utils/appearance.js'
 import { readOnce, sendPublic, imageSources } from '../utils/publicDelivery.js'
 import Settings from '../models/Settings.js'
 import { contactAliases, homepageUrls, publicSeo, validateSeo } from '../utils/publicSeo.js'
@@ -88,6 +89,7 @@ const splashFields = [
 ]
 
 const allowedFields = [
+  'appearance',
   'socialMediaLinks',
   ...splashBooleans,
   'splashDuration',
@@ -311,7 +313,7 @@ function parseQuickQuestions(value) {
 // ========================================
 
 function normalizeSetting(field, value) {
-  if (field === 'socialMediaLinks' && typeof value === 'string') {
+  if (['appearance', 'socialMediaLinks'].includes(field) && typeof value === 'string') {
     try { return JSON.parse(value) } catch { return value }
   }
   if (field === 'whatsappNumber' && typeof value === 'string') return value.replace(/[ ()-]/g, '')
@@ -1044,6 +1046,9 @@ function publicSettings(settings) {
   // HERO IMAGE FALLBACKS
   // ======================================
 
+  Object.assign(result, brandDefaults(result))
+  const policy = appearanceFor(result)
+  result.appearance = { ...policy, dark: { ...policy.dark, primary: result.primaryColor } }
   Object.assign(result, publicSeo(result))
   result.effectiveSplashLogo = result.useGymLogo ? result.logo : result.splashLogo
 
@@ -1097,7 +1102,7 @@ function publicSettings(settings) {
 
   result.chatbotPrimaryColor =
 
-    settings.chatbotPrimaryColor ?? ''
+    result.chatbotPrimaryColor ?? ''
 
   // ======================================
   // QUICK QUESTIONS FALLBACK
@@ -1182,7 +1187,7 @@ export async function getSettings(req, res) {
       .select(fields.join(' ') + ' -_id').lean().exec())
     if (view === 'sitemap') return sendPublic(req, res, { urls: homepageUrls(record?.websiteUrl) })
     const settings = view === 'seo'
-      ? publicSeo({ gymName: 'FitGym Pro', ...record })
+      ? publicSeo({ gymName: 'ManeForge Gym', ...record })
       : publicSettings(record ?? {})
     for (const field of Object.keys(imageFields)) {
       const sources = imageSources(settings[field])
@@ -1343,6 +1348,14 @@ export async function updateSettings(req, res) {
         return res.status(400).json({ success: false, message: 'Conflicting values for ' + key })
       }
       updates[key] = value
+    }
+    if (Object.hasOwn(updates, 'appearance')) {
+      if (!validAppearance(updates.appearance) || (Object.hasOwn(updates, 'primaryColor') &&
+          updates.primaryColor !== updates.appearance.dark.primary)) {
+        return res.status(400).json({ success: false, message: 'Invalid appearance settings' })
+      }
+      // Keep the existing primaryColor API authoritative for the dark palette.
+      updates.primaryColor = updates.appearance.dark.primary
     }
     if (updates.splashLogo === '') updates.splashLogoPublicId = ''
 
@@ -1632,6 +1645,7 @@ async function resetPublicSettings(req, res, splashOnly) {
     const defaults = getDefaultSettings()
     const fields = splashOnly ? splashFields : allowedFields
     const resetData = Object.fromEntries(fields.map(field => [field, defaults[field]]))
+    if (!splashOnly) resetData.appearance = appearanceDefaults
     resetData.splashLogoPublicId = ''
 
     const result = await savePublicSettings(resetData)
@@ -1890,7 +1904,7 @@ export async function getPaymentSettings(req, res) {
 
       }).select(
 
-        '_id ageCategory guardianApprovalStatus eligibilityVerifiedAt eligibilityVerifiedBy guardianApprovedAt guardianApprovedBy'
+        '_id ageCategory guardianApprovalStatus eligibilityVerifiedAt eligibilityVerifiedBy guardianApprovedAt guardianApprovedBy +application'
 
       )
 
@@ -1912,7 +1926,9 @@ export async function getPaymentSettings(req, res) {
       // VERIFY MEMBERSHIP ELIGIBILITY
       // ==================================
 
-      if (!checkMembershipEligibility(member)) {
+      const held = member.application && !member.application.activatedAt &&
+      ['Rejected', 'NeedsInfo'].includes(member.application.decision)
+    if (held || !checkMembershipEligibility(member)) {
 
         return res.status(403).json({
 

@@ -94,7 +94,7 @@ export async function sendOtp(req, res) {
 
     const html = `
       <div style="
-        background: #090b0e;
+        background: #0A0B08;
         padding: 40px 20px;
         font-family: Arial, sans-serif;
         color: white;
@@ -103,34 +103,34 @@ export async function sendOtp(req, res) {
         <div style="
           max-width: 450px;
           margin: auto;
-          background: #111418;
+          background: #181A13;
           border: 1px solid #333;
           border-radius: 15px;
           padding: 30px;
           text-align: center;
         ">
 
-          <h1 style="color: #f97316;">
-            FitGym Pro
+          <h1 style="color: #C6FF00;">
+            ManeForge Gym
           </h1>
 
           <h2>Verify Your Email</h2>
 
-          <p style="color: #aaaaaa;">
-            Welcome to FitGym Pro.
+          <p style="color: #B4B8AA;">
+            Welcome to ManeForge Gym.
             Use the verification code below
             to verify your email address.
           </p>
 
           <div style="
-            background: #090b0e;
-            border: 1px solid #f97316;
+            background: #0A0B08;
+            border: 1px solid #C6FF00;
             border-radius: 10px;
             padding: 20px;
             font-size: 35px;
             font-weight: bold;
             letter-spacing: 8px;
-            color: #f97316;
+            color: #C6FF00;
             margin: 25px 0;
           ">
             ${otp}
@@ -138,7 +138,7 @@ export async function sendOtp(req, res) {
 
           <p>This code expires in 5 minutes.</p>
 
-          <p style="color: #aaaaaa;">
+          <p style="color: #B4B8AA;">
             Do not share this code with anyone.
             If you did not request this code,
             you can ignore this email.
@@ -147,7 +147,7 @@ export async function sendOtp(req, res) {
           <hr style="border: 1px solid #333;">
 
           <p style="color: #777777;">
-            Powered by FitGym Pro
+            Powered by ManeForge Gym
           </p>
 
         </div>
@@ -162,7 +162,7 @@ export async function sendOtp(req, res) {
 
       await sendEmail(
         normalizedEmail,
-        'FitGym Pro - Email Verification',
+        'ManeForge Gym - Email Verification',
         html
       )
 

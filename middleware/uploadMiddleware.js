@@ -775,7 +775,8 @@ function uploadGymImages(req, res, next) {
 
     if (!validateCombinedImageSize(images, res, 26)) return
 
-    for (const field of ['splashLogo', 'socialShareImage']) {
+    const decodedImages = { logo: 'gym logo', splashLogo: 'splash logo', socialShareImage: 'social image' }
+    for (const [field, label] of Object.entries(decodedImages)) {
       const file = req.files?.[field]?.[0]
       if (!file) continue
       try {
@@ -790,7 +791,7 @@ function uploadGymImages(req, res, next) {
       } catch {
         return res.status(415).json({
           success: false,
-          message: 'Invalid ' + (field === 'splashLogo' ? 'splash logo' : 'social image') +
+          message: 'Invalid ' + label +
               '. Use a complete JPG, PNG or WEBP up to 32 megapixels.'
         })
       }

@@ -425,6 +425,8 @@ export async function getMe(req, res) {
 
         membership = {
           application: member.application || null,
+          ageVerified: Boolean(member.eligibilityVerifiedBy && member.eligibilityVerifiedAt &&
+            new Date(member.eligibilityVerifiedAt).getTime() <= Date.now()),
           _id: member._id,
 
           name: member.name,

@@ -2,7 +2,7 @@ import mongoose from 'mongoose'
 
 const schema = new mongoose.Schema({
   _id: String,
-  businessName: { type: String, default: 'FitGym Pro', maxlength: 100, required: true },
+  businessName: { type: String, default: 'ManeForge Gym', maxlength: 100, required: true },
   seoTitle: { type: String, default: '', maxlength: 100 },
   seoDescription: { type: String, default: '', maxlength: 320 },
   socialShareImage: { type: String, default: '' },

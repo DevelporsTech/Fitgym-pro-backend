@@ -756,7 +756,7 @@ app.get('/', (req, res) => {
 
     success: true,
 
-    message: 'FitGym Pro Backend is running',
+    message: 'ManeForge Gym Backend is running',
 
     version: '2.0'
 
@@ -811,9 +811,9 @@ app.get('/api/health', async (req, res) => {
 
     message: healthy
 
-      ? 'FitGym Pro API is healthy'
+      ? 'ManeForge Gym API is healthy'
 
-      : 'FitGym Pro API is temporarily unavailable',
+      : 'ManeForge Gym API is temporarily unavailable',
 
     database: connected
 
@@ -1489,7 +1489,7 @@ async function shutdown(signal) {
     )
 
     console.log(
-      'FitGym Pro Backend stopped successfully'
+      'ManeForge Gym Backend stopped successfully'
     )
 
     process.exit(0)
@@ -1520,7 +1520,7 @@ async function startServer() {
 
     console.log('====================================')
 
-    console.log('Starting FitGym Pro Backend V2')
+    console.log('Starting ManeForge Gym Backend V2')
 
     console.log('====================================')
 
@@ -1536,7 +1536,7 @@ async function startServer() {
 
         console.log('====================================')
 
-        console.log('FitGym Pro Backend Started')
+        console.log('ManeForge Gym Backend Started')
 
         console.log('====================================')
 
@@ -1696,7 +1696,7 @@ async function startServer() {
 
         console.log('====================================')
 
-        console.log('FitGym Pro Backend Ready')
+        console.log('ManeForge Gym Backend Ready')
 
         console.log('====================================')
 

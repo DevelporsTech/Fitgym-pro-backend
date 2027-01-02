@@ -31,7 +31,9 @@ export async function runReminders(now = new Date()) {
   const filters = due(policy, now)
   let processed = 0
   if (filters.length) {
-    const candidates = await Member.find({ $or: filters }).select('_id').limit(100).lean()
+    const candidates = await Member.find({ $or: filters }).select('_id')
+      .sort({ 'application.lastReminderAt': 1, 'application.submittedAt': 1, _id: 1 })
+      .limit(100).lean()
     for (const { _id } of candidates) {
       const changed = await mongoose.connection.transaction(async session => {
         const member = await Member.findOne({ _id, $or: filters }).select('+application').session(session)

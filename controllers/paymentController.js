@@ -353,8 +353,12 @@ export async function createPayment(req, res) {
 
   try {
 
-    const {
+    const allowed = ['memberId', 'planId', 'method', 'transactionReference', 'guardianManagedPaymentConfirmed']
+    if (Object.keys(req.body || {}).some(key => !allowed.includes(key))) {
+      throw createError('Invalid payment fields', 400)
+    }
 
+    const {
       memberId,
 
       planId,
@@ -1347,6 +1351,9 @@ export async function rejectPayment(req, res) {
 
     const { id } = req.params
 
+    if (Object.keys(req.body || {}).some(key => key !== 'reason')) {
+      throw createError('Invalid rejection fields', 400)
+    }
     const { reason } = req.body || {}
 
     if (!mongoose.isObjectIdOrHexString(id)) {

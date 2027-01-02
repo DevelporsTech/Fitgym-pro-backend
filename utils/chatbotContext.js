@@ -211,7 +211,7 @@ export async function getChatbotContext() {
 
     name:
       safeText(settings?.gymName, 100) ||
-      'FitGym Pro',
+      'ManeForge Gym',
 
     tagline:
       safeText(settings?.tagline),

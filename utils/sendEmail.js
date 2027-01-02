@@ -79,7 +79,7 @@ async function sendEmail(email, subject, html) {
 
   const info = await transporter.sendMail({
 
-    from: `"FitGym Pro" <${process.env.EMAIL_USER.trim()}>`,
+    from: `"ManeForge Gym" <${process.env.EMAIL_USER.trim()}>`,
 
     to: email.trim(),
 

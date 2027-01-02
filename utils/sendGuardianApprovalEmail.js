@@ -83,7 +83,7 @@ async function sendGuardianApprovalEmail({
 
   guardianEmail,
 
-  gymName = 'FitGym Pro',
+  gymName = 'ManeForge Gym',
 
   token
 
@@ -126,7 +126,7 @@ async function sendGuardianApprovalEmail({
   const html = `
 
     <div style="
-      background:#090b0e;
+      background:#0A0B08;
       padding:40px 20px;
       font-family:Arial,sans-serif;
       color:#ffffff;
@@ -135,14 +135,14 @@ async function sendGuardianApprovalEmail({
       <div style="
         max-width:520px;
         margin:auto;
-        background:#111418;
+        background:#181A13;
         border:1px solid #333333;
         border-radius:16px;
         padding:30px;
       ">
 
         <h1 style="
-          color:#f97316;
+          color:#C6FF00;
           text-align:center;
           margin-bottom:10px;
         ">
@@ -170,7 +170,7 @@ async function sendGuardianApprovalEmail({
 
 
         <p style="
-          color:#aaaaaa;
+          color:#B4B8AA;
           line-height:1.8;
         ">
 
@@ -184,21 +184,21 @@ async function sendGuardianApprovalEmail({
 
 
         <div style="
-          background:#090b0e;
+          background:#0A0B08;
           border:1px solid #333333;
           border-radius:12px;
           padding:20px;
           margin:25px 0;
         ">
 
-          <h3 style="color:#f97316;">
+          <h3 style="color:#C6FF00;">
 
             Guardian Permission
 
           </h3>
 
           <p style="
-            color:#aaaaaa;
+            color:#B4B8AA;
             line-height:1.7;
             margin-bottom:0;
           ">
@@ -223,8 +223,8 @@ async function sendGuardianApprovalEmail({
             href="${safeApprovalLink}"
             style="
               display:inline-block;
-              background:#f97316;
-              color:#ffffff;
+              background:#C6FF00;
+              color:#0A0B08;
               text-decoration:none;
               padding:15px 28px;
               border-radius:10px;
@@ -240,7 +240,7 @@ async function sendGuardianApprovalEmail({
 
 
         <p style="
-          color:#aaaaaa;
+          color:#B4B8AA;
           font-size:13px;
           line-height:1.7;
         ">
@@ -258,7 +258,7 @@ async function sendGuardianApprovalEmail({
 
 
         <p style="
-          color:#aaaaaa;
+          color:#B4B8AA;
           font-size:13px;
         ">
 
@@ -281,7 +281,7 @@ async function sendGuardianApprovalEmail({
           font-size:12px;
         ">
 
-          Powered by FitGym Pro
+          Powered by ManeForge Gym
 
         </p>
 
@@ -298,7 +298,7 @@ async function sendGuardianApprovalEmail({
 
     guardianEmail.trim().toLowerCase(),
 
-    'FitGym Pro - Guardian Approval Request',
+    'ManeForge Gym - Guardian Approval Request',
 
     html
 
